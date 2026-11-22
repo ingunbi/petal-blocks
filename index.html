@@ -32,6 +32,7 @@
 
         <div id="overlay" class="overlay">
           <section id="intro-panel" class="panel">
+            <div class="card-petals" aria-hidden="true"><i style="--x: 8%; --d: 9s; --w: 0.4s"></i><i style="--x: 26%; --d: 11s; --w: 3.1s"></i><i style="--x: 47%; --d: 10s; --w: 5.6s"></i><i style="--x: 66%; --d: 12s; --w: 1.8s"></i><i style="--x: 84%; --d: 9.5s; --w: 7.2s"></i></div>
             <svg class="logo" viewBox="0 0 64 64" width="56" height="56" aria-hidden="true" focusable="false">
               <defs>
                 <linearGradient id="logo-gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".65" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient>
@@ -64,10 +65,12 @@
             <h2>숨 고르기</h2>
             <p class="lead">판은 그대로 기다리고 있어요.</p>
             <button id="resume-button" class="primary" type="button">계속하기</button>
+            <button id="music-button" class="text toggle" type="button" aria-pressed="true">배경 음악 <b>켜짐</b></button>
             <button id="pause-restart-button" class="text" type="button">처음부터 다시</button>
           </section>
 
           <section id="result-panel" class="panel compact" hidden>
+            <div class="card-petals" aria-hidden="true"><i style="--x: 12%; --d: 8s; --w: 0.6s"></i><i style="--x: 38%; --d: 10s; --w: 2.4s"></i><i style="--x: 62%; --d: 9s; --w: 4.4s"></i><i style="--x: 86%; --d: 11s; --w: 1.2s"></i></div>
             <p class="eyebrow">놓을 곳이 없어요</p>
             <h2 id="result-title">다음엔 더 멀리!</h2>
             <div class="result-score-wrap">

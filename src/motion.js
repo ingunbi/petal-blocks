@@ -62,28 +62,69 @@ export const twinkle = (t, phase, speed = 2) => 0.5 + 0.5 * Math.sin(t * speed +
 
 // ---------- 꽃밭별 배경 ----------
 // decor: 미리 그려 두는 고정 배경, ambient: 천천히 떠다니는 입자 [종류, 개수]
+// material: 타일 재질(유리 꽃잎·바다 유리·노을 호박·박하 잎), ornament: 판 모서리 장식, bloom: 판이 진행될수록 피어나는 것
 export const SCENES = {
-  garden: { decor: 'stars', glow: '#b48bff', ambient: [['petal', 8], ['firefly', 10]] },
-  ocean: { decor: 'rays', glow: '#7bdff2', ambient: [['bubble', 14], ['mote', 5]] },
-  sunset: { decor: 'sun', glow: '#ffa94d', ambient: [['petal', 12], ['mote', 5]] },
-  mint: { decor: 'canopy', glow: '#a9e34b', ambient: [['leaf', 10], ['firefly', 7]] }
+  garden: { decor: 'stars', glow: '#b48bff', material: 'glass', ornament: 'flower', bloom: 'moonflowers', frame: '#e9c46a', ambient: [['petal', 7], ['firefly', 10], ['moth', 2]] },
+  ocean: { decor: 'rays', glow: '#7bdff2', material: 'seaglass', ornament: 'pearl', bloom: 'corals', frame: '#bde8f0', ambient: [['bubble', 12], ['mote', 5], ['fish', 4]] },
+  sunset: { decor: 'sun', glow: '#ffa94d', material: 'amber', ornament: 'sun', bloom: 'lanterns', frame: '#ffcf70', ambient: [['petal', 10], ['mote', 4], ['bird', 3]] },
+  mint: { decor: 'canopy', glow: '#a9e34b', material: 'leaf', ornament: 'leaf', bloom: 'mushrooms', frame: '#d8f5a2', ambient: [['leaf', 9], ['firefly', 6], ['butterfly', 3]] }
 };
 export const sceneFor = id => SCENES[id] || SCENES.garden;
+
+// 판이 진행될수록(이번 판에 지운 줄 수) 배경이 피어나는 정도(0~1)입니다. 처음 몇 줄에 금방 보이고 천천히 가득 찹니다.
+export const bloomLevel = lines => {
+  const n = Number(lines);
+  return n > 0 ? 1 - Math.exp(-n / 14) : 0;
+};
+
+// 콤보 단계별 화면 연출의 세기입니다. 단계가 오를수록 판 둘레 반짝임, 알림 뒤 빛살, 화면 가장자리 빛이 더해집니다.
+export function comboFx(level) {
+  const n = Math.max(0, Math.min(4, Math.floor(Number(level) || 0)));
+  return { sparks: [0, 0, 10, 16, 24][n], rays: n >= 2, vignette: [0, 0, 0, 0.22, 0.34][n], aurora: n >= 4 };
+}
+
+// 둥근 사각형 둘레(왼쪽 위에서 시계 방향)의 u(0~1) 위치입니다. 판 둘레를 도는 반짝임에 씁니다.
+export function perimeterPoint(u, x, y, w, h) {
+  const total = 2 * (w + h);
+  let d = ((u % 1) + 1) % 1 * total;
+  if (d < w) return { x: x + d, y };
+  d -= w;
+  if (d < h) return { x: x + w, y: y + d };
+  d -= h;
+  if (d < w) return { x: x + w - d, y: y + h };
+  d -= w;
+  return { x, y: y + h - d };
+}
+
+// 잠깐 켜졌다 꺼지는 빛의 세기(0~1): rise초 동안 켜지고 fall초 동안 사라집니다.
+export function pulse(age, rise = 0.08, fall = 0.6) {
+  if (!(age >= 0) || age >= rise + fall) return 0;
+  return age < rise ? age / rise : 1 - easeInOutSine((age - rise) / fall);
+}
 
 const MARGIN = 30; // 화면 밖으로 나간 입자가 반대편에서 다시 나타나는 여유 폭
 
 // 배경 입자 하나를 만듭니다. anywhere가 거짓이면 들어오는 쪽 화면 가장자리에서 시작합니다.
+// 물고기·새·나비·나방은 옆으로 지나가는 작은 생물입니다(dir: 1이면 오른쪽, -1이면 왼쪽).
+const CRITTERS = new Set(['fish', 'bird', 'butterfly', 'moth']);
 export function spawnAmbient(kind, width, height, rand, anywhere = true) {
   const depth = 0.55 + rand() * 0.45; // 멀리 있는 입자는 작고 느립니다.
   const p = {
     kind, depth, x: rand() * width, y: rand() * height,
     phase: rand() * Math.PI * 2, rot: rand() * Math.PI * 2, spin: (rand() - 0.5) * 1.6, tint: Math.floor(rand() * 6),
-    size: 0, speed: 0, sway: 0
+    size: 0, speed: 0, sway: 0, dir: 1, home: 0
   };
   if (kind === 'petal') Object.assign(p, { size: 5 + depth * 5, speed: 14 + depth * 22, sway: 18 });
   else if (kind === 'leaf') Object.assign(p, { size: 6 + depth * 6, speed: 10 + depth * 16, sway: 22 });
   else if (kind === 'bubble') Object.assign(p, { size: 2.5 + depth * 5, speed: 16 + depth * 26, sway: 12 });
-  else Object.assign(p, { size: 2 + depth * 3, speed: 0, sway: 9 + depth * 8 }); // firefly·mote: 제자리 근처를 맴돕니다.
+  else if (CRITTERS.has(kind)) {
+    const band = kind === 'fish' ? [0.18, 0.95] : kind === 'bird' ? [0.04, 0.24] : kind === 'moth' ? [0.08, 0.9] : [0.12, 0.95];
+    const speed = { fish: 12 + depth * 14, bird: 16 + depth * 16, butterfly: 10 + depth * 8, moth: 8 + depth * 6 }[kind];
+    Object.assign(p, { size: (kind === 'fish' ? 7 : kind === 'bird' ? 6 : 5) + depth * 4, speed, sway: kind === 'bird' ? 6 : 14, dir: rand() < 0.5 ? -1 : 1 });
+    p.home = height * (band[0] + rand() * (band[1] - band[0]));
+    p.y = p.home;
+    if (!anywhere) p.x = p.dir > 0 ? -MARGIN : width + MARGIN;
+  } else Object.assign(p, { size: 2 + depth * 3, speed: 0, sway: 9 + depth * 8 }); // firefly·mote: 제자리 근처를 맴돕니다.
   if (!anywhere) {
     if (kind === 'petal' || kind === 'leaf') p.y = -MARGIN + rand() * 4;
     else if (kind === 'bubble') p.y = height + MARGIN - rand() * 4;
@@ -109,6 +150,16 @@ export function stepAmbient(p, dt, t, width, height, rand = Math.random) {
     p.y -= p.speed * dt;
     p.x += drift * dt;
     if (p.y < -MARGIN) { p.y = height + MARGIN; p.x = rand() * width; }
+  } else if (CRITTERS.has(p.kind)) {
+    // 옆으로 지나가며 위아래로 살랑입니다. 화면을 벗어나면 다른 높이에서 반대쪽으로 다시 들어옵니다.
+    p.x += p.dir * p.speed * dt * (p.kind === 'butterfly' || p.kind === 'moth' ? 0.7 + 0.6 * Math.abs(Math.sin(t * 1.3 + p.phase)) : 1);
+    p.y = p.home + Math.sin(t * (p.kind === 'fish' ? 1.1 : 1.7) + p.phase) * p.sway;
+    if (p.x > width + MARGIN || p.x < -MARGIN) {
+      p.dir = rand() < 0.5 ? -1 : 1;
+      p.x = p.dir > 0 ? -MARGIN : width + MARGIN;
+      p.home = Math.max(MARGIN, Math.min(height - MARGIN, p.home + (rand() - 0.5) * height * 0.3));
+    }
+    return p;
   } else {
     p.x += Math.cos(t * 0.5 + p.phase) * p.sway * dt;
     p.y += Math.sin(t * 0.43 + p.phase * 1.3) * p.sway * dt;

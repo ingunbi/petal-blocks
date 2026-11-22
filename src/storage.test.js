@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultSave, loadSave, recordRun, sanitizeSave, writeSave } from './storage.js';
+import { defaultSave, loadSave, recordRun, sanitizeSave, soundOn, writeSave } from './storage.js';
 import { THEMES, isUnlocked, shade, themeById, tileColors } from './themes.js';
 
 const memory = (initial = {}) => {
@@ -76,4 +76,33 @@ test('색 보정은 밝게·어둡게 바꾸고 범위를 벗어나지 않는다
   assert.equal(colors.base, THEMES[0].tiles[0]);
   assert.notEqual(colors.hi, colors.lo);
   assert.equal(tileColors(THEMES[0], 7).base, THEMES[0].tiles[0], '번호가 범위를 넘으면 처음으로 돌아간다');
+});
+
+test('예전 저장(소리를 고른 기록 없음)은 그대로 읽히고, 소리는 켜짐으로 시작한다', () => {
+  // 예전 버전은 버튼을 누르지 않아도 sound: false를 저장했습니다.
+  const store = memory({ 'petal-blocks.v1': JSON.stringify({ best: 420, linesTotal: 35, plays: 6, bestStreak: 3, theme: 'ocean', sound: false }) });
+  const save = loadSave(store);
+  assert.equal(save.best, 420);
+  assert.equal(save.theme, 'ocean');
+  assert.equal(save.soundChosen, false, '예전 저장은 아직 고르지 않은 것으로 본다');
+  assert.equal(save.music, true, '배경 음악은 기본으로 켜져 있다');
+  assert.equal(soundOn(save), true);
+  assert.equal(soundOn(defaultSave()), true, '처음 하는 사람도 소리가 켜져 있다');
+  assert.equal(soundOn(null), true);
+});
+
+test('직접 끄거나 켠 소리 설정은 다시 읽어도 지켜진다', () => {
+  const store = memory();
+  writeSave(store, { ...defaultSave(), sound: false, soundChosen: true });
+  assert.equal(soundOn(loadSave(store)), false, '직접 끈 소리는 꺼진 채로 둔다');
+  writeSave(store, { ...defaultSave(), sound: true, soundChosen: true, music: false });
+  const save = loadSave(store);
+  assert.equal(soundOn(save), true);
+  assert.equal(save.music, false, '배경 음악만 끈 설정도 지켜진다');
+  const odd = sanitizeSave({ sound: true, soundChosen: 'yes', music: 0 });
+  assert.equal(odd.soundChosen, false, '이상한 값은 고르지 않은 것으로 본다');
+  assert.equal(odd.music, true, 'false가 아닌 값은 음악 켜짐으로 본다');
+  const kept = recordRun({ ...defaultSave(), sound: false, soundChosen: true, music: false }, { score: 10, lines: 1, bestStreak: 1 }).save;
+  assert.equal(kept.soundChosen, true, '한 판 결과를 합쳐도 소리 설정이 사라지지 않는다');
+  assert.equal(kept.music, false);
 });

@@ -6,6 +6,12 @@
   --pink: #ff9ec4;
   --text: #fbf7ff;
   --muted: #cbbfe6;
+  /* 꽃밭 색(main.js가 꽃밭을 바꿀 때 .stage에 다시 정합니다) */
+  --accent: #ffd54a;
+  --trim: #e9c46a;
+  --theme-glow: #b48bff;
+  --theme-top: #4b2f73;
+  --theme-panel: #1c1538;
   color: var(--text);
   background: #1c1538;
   font-synthesis: none;
@@ -71,8 +77,15 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 @keyframes nudge { 50% { transform: translate(-50%, -6px); } }
 
 /* ---------- 안내·결과 카드 ---------- */
-.overlay { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 18px; background: radial-gradient(ellipse at 50% 40%, rgba(20, 12, 44, 0.45), rgba(20, 12, 44, 0.74)); backdrop-filter: blur(2.5px); animation: overlay-in 0.3s ease both; }
+.overlay { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 18px; background: radial-gradient(ellipse at 50% 40%, rgba(20, 12, 44, 0.45), rgba(20, 12, 44, 0.74)); background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--theme-panel) 40%, transparent), color-mix(in srgb, var(--theme-panel) 76%, transparent)); backdrop-filter: blur(2.5px); animation: overlay-in 0.3s ease both; }
 .panel { position: relative; width: min(100%, 330px); max-height: 100%; overflow-y: auto; padding: 24px 22px 20px; border-radius: 24px; background: linear-gradient(180deg, rgba(48, 36, 92, 0.96), var(--card) 42%); border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12); text-align: center; animation: panel-in 0.5s cubic-bezier(0.18, 1.3, 0.4, 1) both; }
+/* 카드는 고른 꽃밭의 색과 테두리 빛을 따릅니다(color-mix를 모르는 브라우저는 위의 보라색을 씁니다). */
+.panel { background: radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--theme-glow) 22%, transparent), transparent 70%), linear-gradient(180deg, color-mix(in srgb, var(--theme-top) 88%, #ffffff), color-mix(in srgb, var(--theme-panel) 95%, transparent) 46%); border-color: color-mix(in srgb, var(--trim) 42%, transparent); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 0 38px color-mix(in srgb, var(--theme-glow) 24%, transparent), 0 24px 60px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
+.panel > :not(.card-petals) { position: relative; z-index: 1; }
+/* 카드 안을 천천히 떨어지는 꽃잎 */
+.card-petals { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; z-index: 0; }
+.card-petals i { position: absolute; top: -24px; left: var(--x); width: 8px; height: 11px; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; background: linear-gradient(#ffffff, #ffd3e4); box-shadow: 0 0 8px rgba(255, 220, 235, 0.55); opacity: 0; animation: petal-fall var(--d) linear var(--w) infinite; }
+@keyframes petal-fall { 0% { opacity: 0; transform: translate(0, 0) rotate(0deg); } 10% { opacity: 0.8; } 80% { opacity: 0.6; } 100% { opacity: 0; transform: translate(40px, 640px) rotate(540deg); } }
 @keyframes overlay-in { from { opacity: 0; } }
 @keyframes panel-in { from { opacity: 0; transform: translateY(28px) scale(0.92); } }
 
@@ -82,6 +95,11 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 @keyframes tile-pop { from { opacity: 0; transform: scale(0.2) rotate(-20deg); } }
 @keyframes logo-float { 50% { transform: translateY(-4px) rotate(-2deg); } }
 .title { text-shadow: 0 3px 0 rgba(255, 111, 125, 0.4), 0 0 26px rgba(255, 158, 196, 0.45); }
+/* 제목 글자: 위는 희고 아래로 꽃빛이 도는 글자(그림자는 filter로 그려 글자 속이 비치지 않게 합니다) */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .title { text-shadow: none; filter: drop-shadow(0 3px 0 rgba(255, 111, 125, 0.45)) drop-shadow(0 0 14px color-mix(in srgb, var(--theme-glow) 55%, transparent)); }
+  .title-letters span { background: linear-gradient(180deg, #ffffff 35%, #ffd6ea 70%, #ffc4a8); -webkit-background-clip: text; background-clip: text; color: transparent; }
+}
 .title-letters span { display: inline-block; animation: letter-in 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) both, letter-bob 3.4s ease-in-out infinite; animation-delay: calc(var(--i) * 0.08s + 0.3s), calc(var(--i) * 0.2s + 1.4s); }
 @keyframes letter-in { from { opacity: 0; transform: translateY(20px) scale(0.5) rotate(-10deg); } }
 @keyframes letter-bob { 0%, 100% { transform: none; } 50% { transform: translateY(-3px); } }
@@ -103,6 +121,8 @@ kbd { flex: 0 0 auto; min-width: 54px; padding: 5px 8px; text-align: center; bor
 .primary kbd { min-width: 0; background: rgba(58, 42, 0, 0.12); border-color: rgba(58, 42, 0, 0.2); color: #3a2a00; }
 .text { width: 100%; margin-top: 8px; min-height: 44px; border: 0; background: transparent; color: var(--muted); font-size: 14px; font-weight: 700; }
 .text:hover { color: var(--text); }
+.toggle b { color: var(--gold); margin-left: 4px; }
+.toggle[aria-pressed="false"] b { color: var(--muted); }
 .micro { margin: 12px 0 0; font-size: 11px; color: #a595cc; }
 
 .theme-picker { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -118,6 +138,9 @@ kbd { flex: 0 0 auto; min-width: 54px; padding: 5px 8px; text-align: center; bor
 .theme-note { min-height: 18px; margin: 8px 0 0; font-size: 12px; color: var(--gold); word-break: keep-all; }
 
 .result-score-wrap { position: relative; }
+/* 점수 뒤에서 은은하게 숨 쉬는 꽃밭 빛 */
+.result-score-wrap::before { content: ""; position: absolute; left: 50%; top: 50%; width: 180px; height: 110px; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--theme-glow) 38%, transparent), transparent); animation: glow-breathe 2.8s ease-in-out infinite; pointer-events: none; }
+@keyframes glow-breathe { 50% { opacity: 0.55; transform: translate(-50%, -50%) scale(1.12); } }
 .result-score { position: relative; margin: 10px 0 4px; font-size: 68px; line-height: 1; font-weight: 900; color: var(--gold); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; text-shadow: 0 4px 0 rgba(150, 100, 0, 0.35), 0 0 28px rgba(255, 213, 74, 0.35); }
 .result-score.is-done { animation: score-pop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1); }
 @keyframes score-pop { 40% { transform: scale(1.14); } }
@@ -130,7 +153,7 @@ kbd { flex: 0 0 auto; min-width: 54px; padding: 5px 8px; text-align: center; bor
 .panel.is-record h2 { background: linear-gradient(90deg, #ffd54a, #fff6c8, #ff9ec4, #ffd54a); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2.4s linear infinite; }
 @keyframes shimmer { to { background-position: -220% 0; } }
 .burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
-.burst i { position: absolute; left: -6px; top: -9px; width: 12px; height: 18px; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; background: linear-gradient(#fff3b0, #ff9ec4); opacity: 0; }
+.burst i { position: absolute; left: -6px; top: -9px; width: 12px; height: 18px; mix-blend-mode: screen; box-shadow: 0 0 10px rgba(255, 230, 160, 0.6); border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; background: linear-gradient(#fff3b0, #ff9ec4); opacity: 0; }
 .panel.is-record .burst i { animation: burst 1.3s cubic-bezier(0.15, 0.8, 0.3, 1) 1.15s both; }
 .panel.is-record .burst i:nth-child(even) { background: linear-gradient(#fff, #ffd54a); animation-delay: 1.22s; }
 @keyframes burst { 0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scale(0.4); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-96px) scale(1) rotate(160deg); } }
@@ -154,6 +177,7 @@ kbd { flex: 0 0 auto; min-width: 54px; padding: 5px 8px; text-align: center; bor
   .result-score { font-size: 54px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hint, .combo-chip, .overlay, .panel, .logo, .logo-tile, .title-letters span, .primary::after, .result-grid > div, .result-score.is-done, .panel.is-record h2, .panel.is-record .burst i { animation: none !important; }
+  .hint, .combo-chip, .overlay, .panel, .logo, .logo-tile, .title-letters span, .primary::after, .result-grid > div, .result-score.is-done, .panel.is-record h2, .panel.is-record .burst i, .result-score-wrap::before { animation: none !important; }
+  .card-petals { display: none; }
   .primary, .theme, .pips i, .combo-chip { transition: none; }
 }
