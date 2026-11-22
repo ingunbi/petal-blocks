@@ -1,7 +1,8 @@
 import { canPlace, createGame, drainEvents, findPlacements, place } from './engine.js';
 import { SIZE } from './shapes.js';
-import { CELL, W, dragCell, layout, slotAt } from './layout.js';
-import { burstPetals, cellCenter, createFx, draw, drawThemeIcon, floatText, updateFx, view } from './renderer.js';
+import { BOARD, CELL, W, dragCell, dragOrigin, layout, slotAt } from './layout.js';
+import { addRing, burstPetals, celebrate, cellCenter, createFx, draw, drawThemeIcon, floatText, showCallout, updateFx, updateScene, view } from './renderer.js';
+import { clearCallout, comboStyle, countUp, sweepDelay } from './motion.js';
 import { createAudio } from './audio.js';
 import { normalizeSeed } from './rng.js';
 import { THEMES, isUnlocked, themeById, tileColors } from './themes.js';
@@ -42,8 +43,18 @@ let shownScore = 0;
 let lastBest = -1;
 let lastCombo = -1;
 let lastDry = -1;
+let lastPlace = null; // 줄 지우기 빛줄기가 시작되는 자리(방금 놓은 조각의 가운데)
+let bestCheered = false; // 한 판에 한 번만 '최고 기록 경신'을 띄웁니다.
+let resultCount = null; // 결과 점수 올라가기 연출
+const OVER_DELAY = reducedMotion ? 1.0 : 1.6; // 판이 잿빛으로 바뀌는 연출을 본 뒤 결과를 띄웁니다.
 
 const theme = () => themeById(save.theme);
+
+// 화면 요소를 잠깐 튕기는 연출입니다(움직임 줄이기 설정에서는 하지 않습니다).
+function bounce(node, keyframes, duration = 280) {
+  if (reducedMotion || !node?.animate) return;
+  try { node.animate(keyframes, { duration, easing: 'cubic-bezier(.2,1.4,.4,1)' }); } catch { /* 지원하지 않는 환경에서는 건너뜁니다. */ }
+}
 
 // ---------- 화면 상태 ----------
 function setPanel(name) {
@@ -74,9 +85,11 @@ function syncHud(dt) {
   if (best !== lastBest) { lastBest = best; el.best.textContent = String(best); }
   const combo = game.streak >= 2 ? game.streak : 0;
   if (combo !== lastCombo) {
+    if (combo > lastCombo && lastCombo >= 0) bounce(el.combo, [{ transform: 'scale(1)' }, { transform: 'scale(1.28)' }, { transform: 'scale(1)' }], 360);
     lastCombo = combo;
     el.combo.hidden = combo === 0;
     el.comboN.textContent = String(combo);
+    el.combo.dataset.level = String(comboStyle(combo).level);
   }
   if (game.dry !== lastDry) { lastDry = game.dry; el.combo.dataset.dry = String(Math.min(2, game.dry)); }
 }
@@ -87,6 +100,9 @@ function newRun() {
   fx.dealAt = fx.t;
   drag = null;
   resultShown = false;
+  resultCount = null;
+  lastPlace = null;
+  bestCheered = false;
   shownScore = 0;
   lastBest = lastCombo = lastDry = -1;
   el.score.textContent = '0';
@@ -131,8 +147,14 @@ function showResult() {
   const outcome = recordRun(save, { score, lines: game.lines, bestStreak: game.bestStreak });
   save = outcome.save;
   writeSave(storage, save);
-  $('#result-title').textContent = outcome.newBest && score > 0 ? '새 기록!' : score < 300 ? '다음엔 더 멀리!' : score < 1500 ? '좋은 솜씨예요!' : '꽃밭의 달인!';
-  $('#result-score').textContent = String(score);
+  const record = outcome.newBest && score > 0;
+  $('#result-title').textContent = record ? '새 기록!' : score < 300 ? '다음엔 더 멀리!' : score < 1500 ? '좋은 솜씨예요!' : '꽃밭의 달인!';
+  panels.result.classList.toggle('is-record', record);
+  $('#result-score').classList.remove('is-done');
+  $('#result-score').textContent = reducedMotion ? String(score) : '0';
+  resultCount = reducedMotion ? null : { target: score, elapsed: 0 };
+  fx.coverAt = fx.t;
+  if (record && !reducedMotion) celebrate(fx, [...theme().tiles, '#ffd54a']);
   $('#result-best').textContent = String(save.best);
   $('#result-lines').textContent = String(game.lines);
   $('#result-combo').textContent = String(game.bestStreak);
@@ -183,29 +205,56 @@ function renderThemes() {
 // ---------- 효과·소리 ----------
 function handleEvents() {
   const t = theme();
+  const lay = layout(view.H);
   for (const event of drainEvents(game)) {
     if (event.type === 'place') {
-      for (const [r, c] of event.piece.cells) fx.pops.push({ row: event.row + r, col: event.col + c, t0: fx.t });
+      const { piece } = event;
+      piece.cells.forEach(([r, c], i) => fx.pops.push({ row: event.row + r, col: event.col + c, t0: fx.t, delay: i * 0.014 }));
+      lastPlace = { row: event.row + (piece.h - 1) / 2, col: event.col + (piece.w - 1) / 2 };
+      fx.bumpAt = fx.t;
+      if (!reducedMotion) {
+        const center = cellCenter(lastPlace.row, lastPlace.col);
+        addRing(fx, center.x, center.y, { color: tileColors(t, piece.color).hi, r0: CELL * 0.5, r1: CELL * (0.8 + Math.max(piece.w, piece.h) * 0.3), life: 0.36, width: 3.5 });
+      }
       audio.play('place');
     } else if (event.type === 'clear') {
       const cx = event.cells.reduce((sum, cell) => sum + cell.col, 0) / event.cells.length;
       const cy = event.cells.reduce((sum, cell) => sum + cell.row, 0) / event.cells.length;
+      const origin = lastPlace || { row: cy, col: cx };
+      const beamColor = event.streak >= 2 ? comboStyle(event.streak).color : t.accent;
+      fx.beams.push({ rows: event.rows, cols: event.cols, origin, t0: fx.t, color: beamColor });
       for (const cell of event.cells) {
         const { x, y } = cellCenter(cell.row, cell.col);
-        fx.clearing.push({ x: x - CELL / 2, y: y - CELL / 2, color: cell.color, t0: fx.t, delay: Math.hypot(cell.col - cx, cell.row - cy) * 0.025 });
-        if (Math.random() < 0.55) burstPetals(fx, x, y, tileColors(t, cell.color).hi, 2, { speed: 130 + event.lines * 25 });
+        const delay = sweepDelay(cell, event.rows, event.cols, origin);
+        fx.clearing.push({ x: x - CELL / 2, y: y - CELL / 2, color: cell.color, t0: fx.t, delay, spin: (Math.random() - 0.5) * 2.4 });
+        fx.pending.push({ at: fx.t + delay + 0.08, x, y, color: tileColors(t, cell.color).hi, count: reducedMotion ? 1 : 3, options: { speed: 120 + event.lines * 25, up: 110, gravity: 300, life: 0.85 } });
       }
-      fx.flashes.push({ rows: event.rows, cols: event.cols, t0: fx.t });
+      fx.flare = Math.min(1, 0.45 + event.lines * 0.18);
+      // 알림 글자는 지운 줄 근처에 띄우되 화면 밖으로 나가지 않게 둡니다.
       const center = cellCenter(cy, cx);
-      floatText(fx, `+${event.bonus}`, center.x, center.y, { color: t.accent, size: 24 + Math.min(10, event.lines * 3) });
-      if (event.streak >= 2) floatText(fx, `콤보 ×${event.streak}`, center.x, center.y + 30, { color: '#ffffff', size: 20, life: 1.1 });
+      const x = Math.max(110, Math.min(W - 110, center.x));
+      const y = Math.max(lay.boardY + 46, Math.min(lay.boardY + BOARD - 60, center.y));
+      const praise = clearCallout(event.lines);
+      if (event.streak >= 2) {
+        const style = comboStyle(event.streak);
+        showCallout(fx, style.label, { sub: [praise, `+${event.bonus}`].filter(Boolean).join(' '), x, y, color: style.color, size: style.size, life: 1.25 });
+      } else if (praise) {
+        showCallout(fx, praise, { sub: `+${event.bonus}`, x, y, color: t.accent, size: 30 + event.lines * 2, life: 1.15 });
+      } else {
+        floatText(fx, `+${event.bonus}`, center.x, center.y, { color: t.accent, size: 26 });
+      }
       if (event.lines >= 2) fx.shake = Math.min(0.4, 0.12 * event.lines);
+      bounce(el.score, [{ transform: 'scale(1)' }, { transform: `scale(${1.1 + Math.min(0.15, event.lines * 0.04)})` }, { transform: 'scale(1)' }], 320);
       audio.play('clear', { streak: event.streak, lines: event.lines });
       announce(`${event.lines}줄 지웠어요${event.streak >= 2 ? `. 콤보 ${event.streak}` : ''}`);
     } else if (event.type === 'allclear') {
       const center = cellCenter(3.5, 3.5);
-      floatText(fx, `모두 비웠어요! +${event.bonus}`, center.x, center.y - 40, { color: '#ffffff', size: 26, life: 1.6, rise: 30 });
-      for (let i = 0; i < 4; i += 1) burstPetals(fx, center.x + (Math.random() - 0.5) * 200, center.y + (Math.random() - 0.5) * 160, tileColors(t, 1 + i).hi, 14, { speed: 220, life: 1 });
+      fx.callouts.forEach(item => { item.y = lay.boardY + BOARD * 0.68; }); // 콤보 알림은 아래로 비켜 둡니다.
+      showCallout(fx, '모두 비웠어요!', { sub: `+${event.bonus}`, x: center.x, y: lay.boardY + BOARD * 0.3, color: '#ffffff', size: 34, life: 1.9, replace: false });
+      fx.allClearAt = fx.t;
+      fx.flare = 1;
+      for (let i = 0; i < 4; i += 1) burstPetals(fx, center.x + (Math.random() - 0.5) * 200, center.y + (Math.random() - 0.5) * 160, tileColors(t, 1 + i).hi, reducedMotion ? 4 : 14, { speed: 220, life: 1.1 });
+      if (!reducedMotion) celebrate(fx, t.tiles.map((_, i) => tileColors(t, i + 1).hi), 36);
       fx.shake = 0.35;
       audio.play('allclear');
       announce('판을 모두 비웠어요');
@@ -216,6 +265,20 @@ function handleEvents() {
       audio.play('over');
     }
   }
+  if (!bestCheered && save.best > 0 && game.score > save.best) {
+    bestCheered = true;
+    floatText(fx, '최고 기록 경신!', W / 2, lay.boardY - 22, { color: '#ffd54a', size: 20, life: 1.7, rise: 16 });
+    if (!reducedMotion) burstPetals(fx, W / 2, lay.boardY - 22, '#ffd54a', 10, { speed: 160, up: 60, life: 0.9 });
+    bounce(el.best.parentElement, [{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], 420);
+  }
+}
+
+// 놓지 못한 조각이 손가락 아래에서 트레이로 튕기듯 돌아갑니다.
+function returnPiece(from) {
+  const piece = drag && game.tray[drag.slot];
+  if (!piece) return;
+  const origin = from || dragOrigin(piece, drag.x, drag.y);
+  fx.returns.push({ slot: drag.slot, uid: piece.uid, x: origin.x, y: origin.y, t0: fx.t });
 }
 
 function wakeAudio() {
@@ -270,7 +333,7 @@ canvas.addEventListener('pointerdown', event => {
   const slot = slotAt(layout(view.H), x, y);
   if (slot < 0 || !game.tray[slot]) return;
   wakeAudio();
-  drag = { slot, mode: 'pointer', id: event.pointerId, x, y, row: 0, col: 0, valid: false, startX: x, startY: y };
+  drag = { slot, mode: 'pointer', id: event.pointerId, x, y, row: 0, col: 0, valid: false, startX: x, startY: y, t0: fx.t };
   aim(x, y);
   hint.hidden = true;
   audio.play('pick');
@@ -287,9 +350,9 @@ canvas.addEventListener('pointerup', event => {
   aim(x, y);
   const moved = Math.hypot(x - drag.startX, y - drag.startY) > 12;
   if (drag.valid) dropPiece();
-  else { if (moved) audio.play('nope'); drag = null; }
+  else { if (moved) audio.play('nope'); returnPiece(); drag = null; }
 });
-canvas.addEventListener('pointercancel', () => { if (drag?.mode === 'pointer') drag = null; });
+canvas.addEventListener('pointercancel', () => { if (drag?.mode === 'pointer') { returnPiece(); drag = null; } });
 canvas.addEventListener('contextmenu', event => event.preventDefault());
 
 // ---------- 키보드 입력 ----------
@@ -301,7 +364,7 @@ function pickByKey(slot, nearRow = 3, nearCol = 3) {
   const spot = spots.length
     ? spots.reduce((best, item) => (Math.hypot(item.row - nearRow, item.col - nearCol) < Math.hypot(best.row - nearRow, best.col - nearCol) ? item : best))
     : { row: Math.min(nearRow, SIZE - piece.h), col: Math.min(nearCol, SIZE - piece.w) };
-  drag = { slot, mode: 'key', row: spot.row, col: spot.col, valid: canPlace(game.grid, piece, spot.row, spot.col), x: 0, y: 0 };
+  drag = { slot, mode: 'key', row: spot.row, col: spot.col, valid: canPlace(game.grid, piece, spot.row, spot.col), x: 0, y: 0, t0: fx.t };
   audio.play('pick');
 }
 
@@ -329,7 +392,11 @@ window.addEventListener('keydown', event => {
     event.preventDefault();
     dropPiece();
   } else if (key === 'p' || key === 'P' || key === 'Escape') {
-    if (playing && drag?.mode === 'key' && key === 'Escape') drag = null;
+    if (playing && drag?.mode === 'key' && key === 'Escape') {
+      const lay = layout(view.H);
+      returnPiece({ x: lay.boardX + drag.col * CELL, y: lay.boardY + drag.row * CELL });
+      drag = null;
+    }
     else if (ui === 'paused') resume(); else pause();
   } else if (key === 'm' || key === 'M') {
     toggleSound();
@@ -363,17 +430,36 @@ function resize() {
   return true;
 }
 
-let last = performance.now();
-function frame(now) {
-  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-  last = now;
+// 결과 점수가 0부터 올라가고, 다 오르면 한 번 튕깁니다.
+function stepResult(dt) {
+  if (!resultCount) return;
+  resultCount.elapsed += dt;
+  const node = $('#result-score');
+  const value = countUp(resultCount.target, resultCount.elapsed - 0.3, 0.9);
+  node.textContent = String(value);
+  if (value === resultCount.target && resultCount.elapsed > 0.3) {
+    resultCount = null;
+    node.classList.add('is-done');
+  }
+}
+
+function tick(dt) {
   if (ui !== 'paused') {
     handleEvents();
     updateFx(fx, dt);
   }
+  updateScene(dt, theme(), reducedMotion);
   if (resize()) draw(ctx, game, fx, { theme: theme(), drag, reducedMotion });
   syncHud(dt);
-  if (ui === 'playing' && game.phase === 'over' && fx.overAt !== null && fx.t - fx.overAt > 1.0) showResult();
+  if (ui === 'playing' && game.phase === 'over' && fx.overAt !== null && fx.t - fx.overAt > OVER_DELAY) showResult();
+  stepResult(dt);
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  last = now;
+  tick(dt);
   requestAnimationFrame(frame);
 }
 
@@ -388,6 +474,8 @@ if (params.has('debug')) {
   // 확인용: 같은 처리 경로로 조각을 놓아 볼 수 있습니다.
   window.__petalBlocks = {
     get game() { return game; }, get save() { return save; }, get fx() { return fx; }, get drag() { return drag; },
-    placeAt(slot, row, col) { drag = { slot, mode: 'debug', row, col, valid: true, x: 0, y: 0 }; return dropPiece(); }
+    placeAt(slot, row, col) { drag = { slot, mode: 'debug', row, col, valid: true, x: 0, y: 0 }; return dropPiece(); },
+    // 화면이 숨겨져 프레임이 멈춘 상태에서도 연출을 확인할 수 있도록 시간을 직접 흘립니다.
+    advance(seconds = 0.5) { for (let s = 0; s < seconds; s += 1 / 60) tick(1 / 60); return fx.t; }
   };
 }

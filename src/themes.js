@@ -25,14 +25,41 @@ export function shade(hex, amount) {
   return `#${[16, 8, 0].map(shift => channel(shift).toString(16).padStart(2, '0')).join('')}`;
 }
 
+// 두 16진수 색을 k(0~1)만큼 섞습니다. k가 0이면 a, 1이면 b입니다.
+export function mix(a, b, k) {
+  const x = Number.parseInt(a.slice(1), 16);
+  const y = Number.parseInt(b.slice(1), 16);
+  const amount = Math.max(0, Math.min(1, k));
+  return `#${[16, 8, 0].map(shift => Math.round(((x >> shift) & 255) + ((((y >> shift) & 255) - ((x >> shift) & 255)) * amount)).toString(16).padStart(2, '0')).join('')}`;
+}
+
+// 색의 밝기만 남긴 회색입니다(게임 오버 때 판이 잿빛으로 바뀌는 연출용).
+export function grayOf(hex) {
+  const value = Number.parseInt(hex.slice(1), 16);
+  const level = Math.round(0.299 * ((value >> 16) & 255) + 0.587 * ((value >> 8) & 255) + 0.114 * (value & 255));
+  return `#${level.toString(16).padStart(2, '0').repeat(3)}`;
+}
+
 const cache = new Map();
-// 타일 색 번호(1~6)에 맞는 기본·밝은·어두운 색을 돌려줍니다.
+// 타일 색 번호(1~6)에 맞는 기본·밝은·어두운·아래 두께 색을 돌려줍니다.
 export function tileColors(theme, color) {
   const key = `${theme.id}:${color}`;
   let colors = cache.get(key);
   if (!colors) {
     const base = theme.tiles[(color - 1 + theme.tiles.length) % theme.tiles.length];
-    colors = { base, hi: shade(base, 0.38), lo: shade(base, -0.24) };
+    colors = { base, hi: shade(base, 0.38), lo: shade(base, -0.24), deep: shade(base, -0.45) };
+    cache.set(key, colors);
+  }
+  return colors;
+}
+
+// 잿빛 타일 색입니다. 판 바탕색 쪽으로 조금 섞어 어둡게 가라앉힙니다.
+export function grayColors(theme, color) {
+  const key = `${theme.id}:${color}:gray`;
+  let colors = cache.get(key);
+  if (!colors) {
+    const base = mix(grayOf(tileColors(theme, color).base), theme.cell, 0.45);
+    colors = { base, hi: shade(base, 0.22), lo: shade(base, -0.2), deep: shade(base, -0.42) };
     cache.set(key, colors);
   }
   return colors;

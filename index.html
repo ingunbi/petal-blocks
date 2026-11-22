@@ -22,7 +22,7 @@
               <span class="best-line">최고 <b id="best">0</b></span>
             </div>
             <div class="hud-right">
-              <div id="combo" class="chip combo-chip" data-dry="0" title="줄을 이어서 지우면 점수 배수가 올라요" hidden>콤보 ×<b id="combo-n">2</b></div>
+              <div id="combo" class="chip combo-chip" data-dry="0" data-level="1" title="줄을 이어서 지우면 점수 배수가 올라요" hidden>콤보 ×<b id="combo-n">2</b><span class="pips" aria-hidden="true"><i></i><i></i><i></i></span></div>
               <button id="pause-button" class="icon-button" type="button" aria-label="일시정지" title="일시정지 (P / Esc)">Ⅱ</button>
               <button id="sound-button" class="icon-button" type="button" aria-label="소리 켜기" aria-pressed="false" title="소리 켜기 (M)">♪<span class="slash" aria-hidden="true"></span></button>
             </div>
@@ -32,8 +32,18 @@
 
         <div id="overlay" class="overlay">
           <section id="intro-panel" class="panel">
+            <svg class="logo" viewBox="0 0 64 64" width="56" height="56" aria-hidden="true" focusable="false">
+              <defs>
+                <linearGradient id="logo-gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".65" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient>
+                <g id="logo-flower"><g fill="#fff" fill-opacity=".5"><circle cx="0" cy="-3.7" r="2.6" /><circle cx="3.5" cy="-1.1" r="2.6" /><circle cx="2.2" cy="3" r="2.6" /><circle cx="-2.2" cy="3" r="2.6" /><circle cx="-3.5" cy="-1.1" r="2.6" /></g><circle r="2.1" fill="#fff" /></g>
+              </defs>
+              <g class="logo-tile" style="--i: 0"><rect x="5" y="7" width="25" height="25" rx="7" fill="#c63d4c" /><rect x="5" y="5" width="25" height="23" rx="7" fill="#ff6f7d" /><rect x="8" y="7" width="19" height="8" rx="4" fill="url(#logo-gloss)" /><use href="#logo-flower" x="17.5" y="17" /></g>
+              <g class="logo-tile" style="--i: 1"><rect x="34" y="7" width="25" height="25" rx="7" fill="#c7822a" /><rect x="34" y="5" width="25" height="23" rx="7" fill="#ffb347" /><rect x="37" y="7" width="19" height="8" rx="4" fill="url(#logo-gloss)" /><use href="#logo-flower" x="46.5" y="17" /></g>
+              <g class="logo-tile" style="--i: 2"><rect x="5" y="36" width="25" height="25" rx="7" fill="#2f74c6" /><rect x="5" y="34" width="25" height="23" rx="7" fill="#5ba8ff" /><rect x="8" y="36" width="19" height="8" rx="4" fill="url(#logo-gloss)" /><use href="#logo-flower" x="17.5" y="46" /></g>
+              <g class="logo-tile" style="--i: 3"><rect x="34" y="36" width="25" height="25" rx="7" fill="#5aa832" /><rect x="34" y="34" width="25" height="23" rx="7" fill="#8be05a" /><rect x="37" y="36" width="19" height="8" rx="4" fill="url(#logo-gloss)" /><use href="#logo-flower" x="46.5" y="46" /></g>
+            </svg>
             <p class="eyebrow">DRAG &amp; FILL</p>
-            <h1>꽃잎 블록</h1>
+            <h1 class="title"><span class="sr-only">꽃잎 블록</span><span class="title-letters" aria-hidden="true"><span style="--i: 0">꽃</span><span style="--i: 1">잎</span> <span style="--i: 2">블</span><span style="--i: 3">록</span></span></h1>
             <p class="lead">조각을 끌어다 판을 채우세요.<br />한 줄이 차면 꽃잎이 팡 터져요!</p>
             <ul class="howto">
               <li><kbd>끌기</kbd><span>아래 조각을 판 위로 끌어서 놓기</span></li>
@@ -60,11 +70,14 @@
           <section id="result-panel" class="panel compact" hidden>
             <p class="eyebrow">놓을 곳이 없어요</p>
             <h2 id="result-title">다음엔 더 멀리!</h2>
-            <div class="result-score" id="result-score">0</div>
+            <div class="result-score-wrap">
+              <div class="burst" aria-hidden="true"><i style="--a: 0deg"></i><i style="--a: 36deg"></i><i style="--a: 72deg"></i><i style="--a: 108deg"></i><i style="--a: 144deg"></i><i style="--a: 180deg"></i><i style="--a: 216deg"></i><i style="--a: 252deg"></i><i style="--a: 288deg"></i><i style="--a: 324deg"></i></div>
+              <div class="result-score" id="result-score">0</div>
+            </div>
             <div class="result-grid">
-              <div><small>최고 기록</small><strong id="result-best">0</strong></div>
-              <div><small>지운 줄</small><strong id="result-lines">0</strong></div>
-              <div><small>최대 콤보</small><strong id="result-combo">0</strong></div>
+              <div style="--i: 0"><small>최고 기록</small><strong id="result-best">0</strong></div>
+              <div style="--i: 1"><small>지운 줄</small><strong id="result-lines">0</strong></div>
+              <div style="--i: 2"><small>최대 콤보</small><strong id="result-combo">0</strong></div>
             </div>
             <p id="result-note" class="lead"></p>
             <button id="restart-button" class="primary" type="button">한 번 더 <kbd>Enter</kbd></button>
