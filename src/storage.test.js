@@ -106,3 +106,17 @@ test('직접 끄거나 켠 소리 설정은 다시 읽어도 지켜진다', () =
   assert.equal(kept.soundChosen, true, '한 판 결과를 합쳐도 소리 설정이 사라지지 않는다');
   assert.equal(kept.music, false);
 });
+
+test('화질 단계는 같은 저장 안에 검증해서 두고, 새 저장 키를 만들지 않는다', () => {
+  assert.equal(defaultSave().quality, null, '처음에는 아직 모름');
+  for (const quality of [0, 1, 2, 3]) assert.equal(sanitizeSave({ quality }).quality, quality);
+  for (const quality of [-1, 4, 1.5, '2', true, NaN, {}]) assert.equal(sanitizeSave({ quality }).quality, null, `이상한 값(${String(quality)})은 모름으로`);
+  const store = memory();
+  writeSave(store, { ...defaultSave(), best: 50, quality: 1 });
+  assert.deepEqual(Object.keys(store.data), ['petal-blocks.v1'], '저장 키는 하나뿐');
+  assert.equal(loadSave(store).quality, 1, '다시 읽어도 지켜진다');
+  const old = memory({ 'petal-blocks.v1': JSON.stringify({ best: 300, linesTotal: 40, theme: 'ocean', sound: true, soundChosen: true }) });
+  assert.equal(loadSave(old).quality, null, '예전 저장(화질 없음)도 그대로 읽힌다');
+  assert.equal(loadSave(old).best, 300);
+  assert.equal(recordRun({ ...defaultSave(), quality: 2 }, { score: 10, lines: 1, bestStreak: 1 }).save.quality, 2, '한 판 결과를 합쳐도 화질 단계가 남는다');
+});

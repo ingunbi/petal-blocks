@@ -493,7 +493,8 @@ function impulse(ctx, seconds) {
 }
 
 // 게임에서 쓰는 소리 장치입니다. 처음 사용자 조작(누르기·키) 때 오디오를 깨웁니다(브라우저 자동 재생 규칙, iOS 포함).
-export function createAudio() {
+// context: 이미 사용자 조작 안에서 만든 오디오 컨텍스트가 있으면 그것을 씁니다(소리 장치를 늦게 불러올 때, sound.js).
+export function createAudio({ context = null } = {}) {
   let ctx = null;
   let engine = null;
   let enabled = false; // 소리 전체
@@ -510,7 +511,7 @@ export function createAudio() {
     const Ctor = typeof window !== 'undefined' ? window.AudioContext || window.webkitAudioContext : null;
     if (!Ctor) return false;
     try {
-      ctx = new Ctor({ latencyHint: 'interactive' });
+      ctx = context || new Ctor({ latencyHint: 'interactive' });
       engine = createEngine(ctx);
       engine.setTheme(themeId, true);
     } catch {

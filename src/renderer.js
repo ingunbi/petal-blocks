@@ -29,17 +29,32 @@ export function createFx() {
   };
 }
 
+// 배열에서 조건에 맞는 것만 제자리에 남깁니다(매 프레임 새 배열을 만들지 않습니다).
+function keep(list, alive, fx) {
+  let n = 0;
+  for (let i = 0; i < list.length; i += 1) if (alive(list[i], fx)) list[n++] = list[i];
+  list.length = n;
+}
+const ALIVE = {
+  particle: p => p.life > 0,
+  text: (item, fx) => fx.t - item.t0 < item.life,
+  pop: (pop, fx) => fx.t - pop.t0 - pop.delay < 0.5,
+  clearing: (item, fx) => fx.t - item.t0 - item.delay < CLEAR_TIME,
+  beam: (beam, fx) => fx.t - beam.t0 < 0.62,
+  ring: (ring, fx) => fx.t - ring.t0 < ring.life,
+  back: (item, fx) => fx.t - item.t0 < 0.45,
+  waiting: (item, fx) => item.at > fx.t
+};
+
 export function updateFx(fx, dt) {
   fx.t += dt;
   // 줄 지우기 물결이 닿은 칸에서 꽃잎을 뿌리고, 모두 비움 불꽃을 차례로 터뜨립니다.
-  if (fx.pending.length) {
+  if (fx.pending.length && fx.pending.some(item => item.at <= fx.t)) {
     const due = fx.pending.filter(item => item.at <= fx.t);
-    if (due.length) {
-      fx.pending = fx.pending.filter(item => item.at > fx.t);
-      for (const item of due) {
-        if (item.kind === 'spark') burstSparks(fx, item.x, item.y, item.color, item.count, item.options);
-        else burstPetals(fx, item.x, item.y, item.color, item.count, item.options);
-      }
+    keep(fx.pending, ALIVE.waiting, fx);
+    for (const item of due) {
+      if (item.kind === 'spark') burstSparks(fx, item.x, item.y, item.color, item.count, item.options);
+      else burstPetals(fx, item.x, item.y, item.color, item.count, item.options);
     }
   }
   for (const p of fx.particles) {
@@ -52,20 +67,24 @@ export function updateFx(fx, dt) {
     p.y += p.vy * dt;
     p.rot += p.vr * dt;
   }
-  fx.particles = fx.particles.filter(p => p.life > 0);
-  fx.texts = fx.texts.filter(text => fx.t - text.t0 < text.life);
-  fx.callouts = fx.callouts.filter(item => fx.t - item.t0 < item.life);
-  fx.pops = fx.pops.filter(pop => fx.t - pop.t0 - pop.delay < 0.5);
-  fx.clearing = fx.clearing.filter(item => fx.t - item.t0 - item.delay < CLEAR_TIME);
-  fx.beams = fx.beams.filter(beam => fx.t - beam.t0 < 0.62);
-  fx.rings = fx.rings.filter(ring => fx.t - ring.t0 < ring.life);
-  fx.returns = fx.returns.filter(item => fx.t - item.t0 < 0.45);
+  keep(fx.particles, ALIVE.particle, fx);
+  keep(fx.texts, ALIVE.text, fx);
+  keep(fx.callouts, ALIVE.text, fx);
+  keep(fx.pops, ALIVE.pop, fx);
+  keep(fx.clearing, ALIVE.clearing, fx);
+  keep(fx.beams, ALIVE.beam, fx);
+  keep(fx.rings, ALIVE.ring, fx);
+  keep(fx.returns, ALIVE.back, fx);
   fx.shake = Math.max(0, fx.shake - dt);
   fx.flare = Math.max(0, fx.flare - dt * 1.6);
   if (fx.light && fx.t - fx.light.t0 > 1.2) fx.light = null;
 }
 
+// 화질 단계에 맞춘 입자 수: 비율만큼 줄이고(최소 1개), 화면의 입자 상한을 넘지 않게 합니다.
+const particleBudget = (fx, count) => (count > 0 ? Math.max(0, Math.min(Math.max(1, Math.round(count * Q.particles)), Q.maxParticles - fx.particles.length)) : 0);
+
 export function burstPetals(fx, x, y, color, count, { speed = 150, up = 90, gravity = 260, size = 5, life = 0.7, drag = 0.6, flutter = 0, spread = 0 } = {}) {
+  count = particleBudget(fx, count);
   for (let i = 0; i < count; i += 1) {
     const angle = Math.random() * TAU;
     const v = speed * (0.4 + Math.random() * 0.8);
@@ -79,6 +98,7 @@ export function burstPetals(fx, x, y, color, count, { speed = 150, up = 90, grav
 
 // 반짝이는 별 불꽃(모두 비움 불꽃놀이·콤보 반짝임). 빛을 더하는 방식으로 그립니다.
 export function burstSparks(fx, x, y, color, count, { speed = 190, gravity = 120, size = 4, life = 0.9, drag = 1.2 } = {}) {
+  count = particleBudget(fx, count);
   for (let i = 0; i < count; i += 1) {
     const angle = (i / count) * TAU + Math.random() * 0.3;
     const v = speed * (0.55 + Math.random() * 0.6);
@@ -112,6 +132,7 @@ export function lightUp(fx, x, y, color, power = 0.6) {
 
 // 화면 위쪽에서 꽃잎이 흩날려 내려옵니다(새 기록·모두 비움 축하).
 export function celebrate(fx, colors, count = 46) {
+  count = particleBudget(fx, count);
   for (let i = 0; i < count; i += 1) {
     const color = colors[i % colors.length];
     fx.particles.push({
@@ -164,29 +185,89 @@ function petalFlower(c, cx, cy, s, fill, stroke) {
   }
 }
 
+// ---------- 화질 단계 ----------
+// main.js가 quality.js의 단계 설정을 넘겨줍니다. 놀이에 필요한 것(판·타일·조각·미리보기·글자)은 단계와 관계없이 같습니다.
+let Q = { dpr: 3, ambient: 1, particles: 1, maxParticles: 600, lights: 2, extras: true, cacheMB: 56 };
+export function setQuality(settings) {
+  if (!settings || settings === Q) return;
+  const resChanged = settings.dpr !== Q.dpr || settings.lights !== Q.lights;
+  Q = settings;
+  if (resChanged) clearSprites(); // 해상도가 바뀌면 예전 그림은 다시 쓰지 않으므로 메모리를 바로 돌려줍니다.
+  else trimSprites();
+}
+export const quality = () => Q;
+
 // ---------- 미리 그려 두는 그림(오프스크린 캔버스) ----------
 // 같은 그림을 매 프레임 다시 그리지 않도록 한 번 그려서 재사용합니다. group이 같은 그림은 가장 최근 것 하나만 남깁니다.
-const sprites = new Map();
+// 화질 단계의 메모리 상한(cacheMB)을 넘으면 가장 오래 쓰지 않은 그림부터 버립니다(지금 프레임에 쓴 그림은 남깁니다).
+const sprites = new Map(); // id → { canvas, bytes, used }
 const groups = new Map();
-function sprite(key, w, h, res, paint, group = null) {
+let spriteBytes = 0;
+let frameNo = 0;
+let lastEntry = null;
+let lastId = ''; // 방금 새로 만든 그림의 id(찾기만 했으면 빈 문자열)
+const hot = new Map(); // 매 프레임 여러 번 찾는 그림: 문자열 키를 만들지 않도록 종류별 Map에 바로 둡니다(해상도·버림이 바뀌면 비움).
+function dropSprite(id) {
+  const entry = sprites.get(id);
+  if (!entry) return;
+  spriteBytes -= entry.bytes;
+  sprites.delete(id);
+  entry.canvas.width = entry.canvas.height = 0; // 일부 브라우저(iOS Safari)는 캔버스 메모리를 늦게 돌려주므로 바로 비웁니다.
+}
+function clearSprites() {
+  for (const id of [...sprites.keys()]) dropSprite(id);
+  textIds.length = 0;
+  groups.clear();
+  hot.clear();
+  spriteBytes = 0;
+  warmedFor = '';
+}
+function trimSprites(keep = null) {
+  const budget = Q.cacheMB * 1024 * 1024;
+  if (spriteBytes <= budget) return;
+  const old = [...sprites.entries()].filter(([id, entry]) => id !== keep && entry.used < frameNo).sort((a, b) => a[1].used - b[1].used);
+  for (const [id] of old) {
+    if (spriteBytes <= budget * 0.85) break;
+    dropSprite(id);
+  }
+  hot.clear();
+}
+// measure가 있으면 처음 만들 때만 크기와 그리기를 정합니다({ w, h, paint }).
+function sprite(key, w, h, res, paint, group = null, measure = null) {
   const id = `${key}@${res}`;
   const found = sprites.get(id);
-  if (found) return found;
+  if (found) { found.used = frameNo; lastEntry = found; lastId = ''; return found.canvas; }
+  if (measure) ({ w, h, paint } = measure());
   if (group) {
     const old = groups.get(group);
-    if (old && old !== id) sprites.delete(old);
+    if (old && old !== id) { dropSprite(old); hot.clear(); }
     groups.set(group, id);
   }
-  if (sprites.size > 220) { sprites.clear(); groups.clear(); }
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.ceil(w * res));
   canvas.height = Math.max(1, Math.ceil(h * res));
   const c = canvas.getContext('2d');
   c.scale(canvas.width / w, canvas.height / h);
   paint(c);
-  sprites.set(id, canvas);
+  const bytes = canvas.width * canvas.height * 4;
+  lastEntry = { canvas, bytes, used: frameNo };
+  lastId = id;
+  sprites.set(id, lastEntry);
+  spriteBytes += bytes;
+  trimSprites(id);
   return canvas;
 }
+// 자주 찾는 그림: kind별 Map에서 arg(색 문자열·번호)로 바로 찾고, 없을 때만 make()로 sprite를 부릅니다.
+function hotSprite(kind, arg, make) {
+  let map = hot.get(kind);
+  if (!map) { map = new Map(); hot.set(kind, map); }
+  let entry = map.get(arg);
+  if (entry === undefined) { make(); entry = lastEntry; map.set(arg, entry); }
+  entry.used = frameNo;
+  return entry.canvas;
+}
+// 확인용: 미리 그린 그림 수와 메모리(바이트)
+export const spriteStats = () => ({ count: sprites.size, bytes: spriteBytes, budget: Q.cacheMB * 1024 * 1024 });
 
 // ---------- 타일 재질 ----------
 // 꽃밭마다 재질이 다릅니다: 밤 정원은 유리 꽃잎, 깊은 바다는 바다 유리, 노을 언덕은 호박 보석, 박하 숲은 박하 잎.
@@ -419,6 +500,17 @@ const materialOf = theme => sceneFor(theme.id).material;
 
 const tileSprite = (theme, color, gray, res) =>
   sprite(`tile:${theme.id}:${color}:${gray ? 'g' : 'c'}`, CELL, CELL, res, c => paintTile(c, 0, 0, CELL, gray ? grayColors(theme, color) : tileColors(theme, color), materialOf(theme)));
+
+// 한 프레임의 해상도(draw가 정합니다). 타일은 늘려 그릴 때도 선명하도록 1.25배로 그려 둡니다.
+let frameRes = 2;
+let tileRes = 2.5;
+let hotTheme = '';
+const hotTile = (theme, color, gray) => hotSprite(gray ? 'tile-g' : 'tile', color, () => tileSprite(theme, color, gray, tileRes));
+const hotFlash = theme => hotSprite('flash', 0, () => flashSprite(theme, tileRes));
+const hotGlow = color => hotSprite('glow', color, () => glowSprite(color, frameRes));
+const hotPetal = color => hotSprite('petal', color, () => petalSprite(color, frameRes));
+const hotLight = color => hotSprite('light', color, () => lightSprite(color));
+const hotStar = () => hotSprite('star', 0, () => starSprite(frameRes));
 
 // 타일 모양의 흰 실루엣(번쩍임용)
 const flashSprite = (theme, res) => sprite(`flash:${materialOf(theme)}`, CELL, CELL, res, c => {
@@ -1015,9 +1107,10 @@ function tree(c, x, ground, h, color) {
   }
 }
 
-function sceneSprite(theme, H, res) {
+// baked가 참이면(가장 낮은 화질) 움직이는 빛 층을 멈춘 모습으로 함께 그려 두어 매 프레임 그리지 않습니다.
+function sceneSprite(theme, H, res, baked = false) {
   const scene = sceneFor(theme.id);
-  return sprite(`scene:${theme.id}:${Math.round(H)}`, W, H, res, c => {
+  return sprite(`scene:${theme.id}:${Math.round(H)}:${baked ? 'b' : ''}`, W, H, res, c => {
     const rand = mulberry32(17);
     const bg = c.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, theme.bg[0]);
@@ -1242,6 +1335,7 @@ function sceneSprite(theme, H, res) {
     low.addColorStop(1, rgba(scene.glow, 0));
     c.fillStyle = low;
     c.fillRect(0, H * 0.5, W, H * 0.5);
+    if (baked) drawSceneLights(c, theme, H, res, true, 0, 2);
   }, 'scene');
 }
 
@@ -1340,29 +1434,50 @@ function bloomSprite(theme, H, res) {
 }
 
 // 떠다니는 배경 입자는 판이 바뀌어도 이어지도록 효과 상태와 따로 둡니다.
-const ambient = { key: '', list: [], t: 0 };
+// 화질 단계가 낮으면 종류마다 앞쪽 일부(rank가 작은 것)만 움직이고 그립니다. 색은 만들 때 한 번 정해 둡니다.
+const ambient = { theme: '', H: 0, list: [], t: 0 };
 function ensureAmbient(theme, H) {
-  const key = `${theme.id}:${Math.round(H)}`;
-  if (ambient.key !== key) {
-    ambient.key = key;
-    ambient.list = createAmbient(sceneFor(theme.id), W, H);
+  if (ambient.theme !== theme.id || ambient.H !== Math.round(H)) {
+    ambient.theme = theme.id;
+    ambient.H = Math.round(H);
+    const scene = sceneFor(theme.id);
+    const ranks = {};
+    const totals = Object.fromEntries(scene.ambient);
+    ambient.list = createAmbient(scene, W, H);
+    for (const p of ambient.list) {
+      p.rank = ranks[p.kind] = (ranks[p.kind] ?? -1) + 1;
+      p.total = totals[p.kind];
+      p.color = ambientColor(theme, p);
+    }
   }
   return ambient.list;
+}
+const shown = p => p.rank < Math.max(1, Math.ceil(p.total * Q.ambient));
+function ambientColor(theme, p) {
+  if (p.kind === 'petal') return mix(theme.tiles[p.tint % theme.tiles.length], '#ffffff', 0.35);
+  if (p.kind === 'leaf') return ['#a9e34b', '#69db7c', '#c0eb75'][p.tint % 3];
+  if (p.kind === 'fish') return shade(theme.bg[1], 0.25);
+  if (p.kind === 'bird') return rgba(shade(theme.bg[0], -0.4), 0.85);
+  if (p.kind === 'moth') return '#e9ddff';
+  if (p.kind === 'butterfly') return mix(theme.tiles[p.tint % theme.tiles.length], '#ffffff', 0.2);
+  return p.kind === 'firefly' ? theme.accent : '#ffffff';
 }
 
 export function updateScene(dt, theme, reducedMotion = false) {
   const list = ensureAmbient(theme, view.H);
   ambient.t += dt;
   if (reducedMotion) return; // 움직임 줄이기: 배경 입자는 제자리에 둡니다.
-  for (const p of list) stepAmbient(p, dt, ambient.t, W, view.H);
+  for (const p of list) if (shown(p)) stepAmbient(p, dt, ambient.t, W, view.H);
 }
 
-// 시간에 따라 움직이는 빛(달무리·빛줄기·구름·수면 물결·별똥별)과 줄 지우기 빛 반응
-function drawSceneLights(ctx, theme, H, res, reducedMotion, light, fx) {
+// 시간에 따라 움직이는 빛(달무리·빛줄기·구름·수면 물결·별똥별). level이 1이면 빛줄기·햇살 조각을 절반만 그립니다.
+// 가장 낮은 화질 단계에서는 움직이지 않는 모습으로 배경 그림에 한 번 구워 둡니다(sceneSprite).
+function drawSceneLights(ctx, theme, H, res, reducedMotion, light, level = 2) {
   const scene = sceneFor(theme.id);
   const t = ambient.t;
   const still = reducedMotion;
   const boost = 1 + light * 1.6;
+  const thin = level < 2;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   if (scene.decor === 'stars') {
@@ -1370,7 +1485,8 @@ function drawSceneLights(ctx, theme, H, res, reducedMotion, light, fx) {
     ctx.drawImage(lightSprite('#fff3c4'), MOON.x - 70, H * MOON.y - 70, 140, 140);
     // 달빛 줄기
     const shaft = shaftSprite('#e8dcff', res);
-    for (const [x, rot, w] of [[MOON.x - 8, 0.55, 64], [MOON.x + 8, -0.55, 64], [MOON.x, 0.08, 46]]) {
+    for (const [x, rot, w] of MOON_SHAFTS) {
+      if (thin && w < 60) continue;
       ctx.save();
       ctx.translate(x, H * MOON.y);
       ctx.rotate(rot + (still ? 0 : Math.sin(t * 0.25 + x) * 0.03));
@@ -1402,6 +1518,7 @@ function drawSceneLights(ctx, theme, H, res, reducedMotion, light, fx) {
   } else if (scene.decor === 'rays') {
     const shaft = shaftSprite('#c8f5ff', res);
     for (let i = 0; i < 4; i += 1) {
+      if (thin && i % 2) continue;
       const x = 40 + i * 95;
       ctx.save();
       ctx.translate(x, -10);
@@ -1430,6 +1547,7 @@ function drawSceneLights(ctx, theme, H, res, reducedMotion, light, fx) {
   } else {
     const shaft = shaftSprite('#fffbd0', res);
     for (let i = 0; i < 3; i += 1) {
+      if (thin && i === 1) continue;
       const x = 70 + i * 110;
       ctx.save();
       ctx.translate(x, -10);
@@ -1441,32 +1559,42 @@ function drawSceneLights(ctx, theme, H, res, reducedMotion, light, fx) {
     // 나뭇잎 사이로 내려앉은 햇살 조각
     const spot = lightSprite('#f4ffb0');
     for (let i = 0; i < 6; i += 1) {
+      if (thin && i % 2) continue;
       const x = 30 + ((i * 73) % 300);
       const y = H * (0.18 + ((i * 37) % 60) / 100);
       ctx.globalAlpha = (0.12 + (still ? 0 : 0.08 * Math.sin(t * 0.9 + i * 2.4))) * boost;
       ctx.drawImage(spot, x - 22, y - 12, 44, 24);
     }
   }
-  // 줄 지우기 빛: 지운 자리에서 번지는 빛이 주변 배경을 밝힙니다.
-  if (fx.light) {
-    const age = fx.t - fx.light.t0;
-    const k = pulse(age, 0.06, 0.9);
-    if (k > 0) {
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = k * (reducedMotion ? 0.2 : 0.42) * fx.light.power;
-      const r = 230 + fx.light.power * 110;
-      ctx.drawImage(lightSprite(fx.light.color), fx.light.x - r, fx.light.y - r, r * 2, r * 2);
-    }
-  }
   ctx.restore();
+}
+const CRITTER_KEYS = ['critter0', 'critter1', 'critter2', 'critter3'];
+const MOON_SHAFTS = [[MOON.x - 8, 0.55, 64], [MOON.x + 8, -0.55, 64], [MOON.x, 0.08, 46]];
+
+// 줄 지우기 빛: 지운 자리에서 번지는 빛이 주변 배경을 밝힙니다.
+function drawClearLight(ctx, fx, reducedMotion) {
+  if (!fx.light) return;
+  const k = pulse(fx.t - fx.light.t0, 0.06, 0.9);
+  if (k <= 0) return;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = k * (reducedMotion ? 0.2 : 0.42) * fx.light.power;
+  const r = 230 + fx.light.power * 110;
+  ctx.drawImage(hotLight(fx.light.color), fx.light.x - r, fx.light.y - r, r * 2, r * 2);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
 }
 
 // 줄을 처음 지울 때 그림을 만드느라 멈칫하지 않도록, 꽃밭·화면 크기가 바뀌면 자주 쓰는 그림을 미리 만들어 둡니다.
+// 첫 화면을 빨리 보이도록 이 일은 프레임 밖의 한가한 때로 미룹니다.
 let warmedFor = '';
+let warmTimer = 0;
+function warmUpLater(theme, H, res) {
+  const key = `${theme.id}:${Math.round(H)}:${res}:${Q.lights}`;
+  if (warmedFor === key || warmTimer) return;
+  const run = () => { warmTimer = 0; if (warmedFor !== key) { warmedFor = key; warmUp(theme, H, res); } };
+  warmTimer = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 800 }) : setTimeout(run, 120);
+}
 function warmUp(theme, H, res) {
-  const key = `${theme.id}:${Math.round(H)}:${res}`;
-  if (warmedFor === key) return;
-  warmedFor = key;
   bloomSprite(theme, H, Math.min(res, 2));
   for (const color of [theme.accent, '#ffe8a8']) lightSprite(color);
   sheenSprite(res);
@@ -1479,10 +1607,12 @@ function warmUp(theme, H, res) {
 }
 
 function drawScene(ctx, theme, H, res, reducedMotion, game, fx, glowLevel) {
-  warmUp(theme, H, res);
-  ctx.drawImage(sceneSprite(theme, H, Math.min(res, 2)), 0, 0, W, H);
+  warmUpLater(theme, H, res);
+  const baked = Q.lights === 0;
+  ctx.drawImage(sceneSprite(theme, H, Math.min(res, 2), baked), 0, 0, W, H);
   const light = fx.light ? pulse(fx.t - fx.light.t0, 0.06, 0.9) * fx.light.power : 0;
-  drawSceneLights(ctx, theme, H, res, reducedMotion, light, fx);
+  if (!baked) drawSceneLights(ctx, theme, H, res, reducedMotion, light, Q.lights);
+  drawClearLight(ctx, fx, reducedMotion);
   // 이번 판이 진행될수록 피어나는 것들. 줄을 지우거나 모두 비우면 잠깐 더 밝아집니다.
   const allAge = fx.t - fx.allClearAt;
   const bloom = Math.min(1, bloomLevel(game.lines) * 0.9 + light * 0.25 + pulse(allAge, 0.3, 2.2) * 0.8);
@@ -1503,17 +1633,17 @@ function drawScene(ctx, theme, H, res, reducedMotion, game, fx, glowLevel) {
   const list = ensureAmbient(theme, H);
   const t = ambient.t;
   for (const p of list) {
+    if (!shown(p)) continue;
     const size = p.size * 2;
     let image;
     let alpha = 0.35 + p.depth * 0.45;
-    if (p.kind === 'petal') image = petalSprite(mix(theme.tiles[p.tint % theme.tiles.length], '#ffffff', 0.35), res);
-    else if (p.kind === 'leaf') image = leafSprite(['#a9e34b', '#69db7c', '#c0eb75'][p.tint % 3], res);
-    else if (p.kind === 'bubble') image = bubbleSprite(res);
+    if (p.kind === 'petal') image = hotPetal(p.color);
+    else if (p.kind === 'leaf') image = hotSprite('leaf', p.color, () => leafSprite(p.color, res));
+    else if (p.kind === 'bubble') image = hotSprite('bubble', 0, () => bubbleSprite(res));
     else if (p.kind === 'fish' || p.kind === 'bird' || p.kind === 'butterfly' || p.kind === 'moth') {
-      const color = p.kind === 'fish' ? shade(theme.bg[1], 0.25) : p.kind === 'bird' ? rgba(shade(theme.bg[0], -0.4), 0.85) : p.kind === 'moth' ? '#e9ddff' : mix(theme.tiles[p.tint % theme.tiles.length], '#ffffff', 0.2);
       const speed = p.kind === 'fish' ? 6 : p.kind === 'bird' ? 7 : 12;
       const frame = reducedMotion ? 0 : Math.floor((t * speed + p.phase * 3) % 4);
-      image = critterSprite(p.kind, color, frame, res);
+      image = hotSprite(CRITTER_KEYS[frame], p.color, () => critterSprite(p.kind, p.color, frame, res));
       ctx.globalAlpha = p.kind === 'fish' ? 0.32 + p.depth * 0.3 : alpha;
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -1523,11 +1653,11 @@ function drawScene(ctx, theme, H, res, reducedMotion, game, fx, glowLevel) {
       ctx.restore();
       if (p.kind === 'moth') {
         ctx.globalAlpha = 0.25 * twinkle(t, p.phase, 2);
-        ctx.drawImage(glowSprite('#e9ddff', res), p.x - size * 1.5, p.y - size * 1.5, size * 3, size * 3);
+        ctx.drawImage(hotGlow('#e9ddff'), p.x - size * 1.5, p.y - size * 1.5, size * 3, size * 3);
       }
       continue;
     } else {
-      image = glowSprite(p.kind === 'firefly' ? theme.accent : '#ffffff', res);
+      image = hotGlow(p.color);
       alpha *= reducedMotion ? 0.7 : 0.25 + 0.75 * twinkle(t, p.phase, 1.6);
       alpha = Math.min(1, alpha * (1 + light * 1.2)); // 줄 지우기 빛에 반딧불도 반짝입니다.
     }
@@ -1549,9 +1679,10 @@ function drawScene(ctx, theme, H, res, reducedMotion, game, fx, glowLevel) {
 
 // ---------- 타일·조각 ----------
 // 타일 한 칸. 미리 그린 그림을 늘리고 줄여서 그립니다. sx·sy는 눌림, gray는 잿빛 섞기(0~1), flash는 흰 번쩍임입니다.
-export function drawTile(ctx, x, y, size, color, theme, { alpha = 1, scale = 1, sx = 1, sy = 1, flash = 0, gray = 0, rot = 0 } = {}) {
+const NO_OPTIONS = Object.freeze({});
+export function drawTile(ctx, x, y, size, color, theme, options = NO_OPTIONS) {
+  const { alpha = 1, scale = 1, sx = 1, sy = 1, flash = 0, gray = 0, rot = 0 } = options;
   if (alpha <= 0.01 || scale <= 0.02) return;
-  const res = pxOf(ctx) * 1.25;
   const w = size * scale * sx;
   const h = size * scale * sy;
   const cx = x + size / 2;
@@ -1564,21 +1695,21 @@ export function drawTile(ctx, x, y, size, color, theme, { alpha = 1, scale = 1, 
     ctx.translate(-cx, -cy);
   }
   ctx.globalAlpha = before * alpha;
-  if (gray < 1) ctx.drawImage(tileSprite(theme, color, false, res), cx - w / 2, cy - h / 2, w, h);
+  if (gray < 1) ctx.drawImage(hotTile(theme, color, false), cx - w / 2, cy - h / 2, w, h);
   if (gray > 0) {
     ctx.globalAlpha = before * alpha * gray;
-    ctx.drawImage(tileSprite(theme, color, true, res), cx - w / 2, cy - h / 2, w, h);
+    ctx.drawImage(hotTile(theme, color, true), cx - w / 2, cy - h / 2, w, h);
   }
   if (flash > 0) {
     ctx.globalAlpha = before * alpha * Math.min(1, flash);
-    ctx.drawImage(flashSprite(theme, res), cx - w / 2, cy - h / 2, w, h);
+    ctx.drawImage(hotFlash(theme), cx - w / 2, cy - h / 2, w, h);
   }
   ctx.globalAlpha = before;
   if (rot) ctx.restore();
 }
 
 // 조각 하나를 (x, y)를 왼쪽 위로 해서 그립니다. scale은 조각 가운데를 기준으로 키웁니다.
-function drawPiece(ctx, piece, x, y, cell, theme, options = {}, scale = 1) {
+function drawPiece(ctx, piece, x, y, cell, theme, options = NO_OPTIONS, scale = 1) {
   const cx = x + (piece.w * cell) / 2;
   const cy = y + (piece.h * cell) / 2;
   const size = cell * scale;
@@ -1625,25 +1756,74 @@ export function drawThemeIcon(ctx, theme, size) {
   [[0, 0, 1], [0, 1, 3], [1, 0, 5], [1, 1, 2]].forEach(([r, c, color]) => paintTile(ctx, offset + c * cell, offset + r * cell + size * 0.04, cell, tileColors(theme, color), scene.material));
 }
 
-function drawText(ctx, text, x, y, size, color, strokeColor = 'rgba(20,10,40,0.82)') {
-  ctx.font = `900 ${size}px ${FONT}`;
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.max(4, size * 0.2);
-  ctx.strokeStyle = strokeColor;
-  ctx.strokeText(text, x, y);
-  const g = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+// 테두리와 위아래 빛이 있는 굵은 글자. 매 프레임 글자를 다시 그리지 않도록 한 번 그린 그림을 씁니다(가운데 맞춤).
+let measurer = null;
+function paintText(c, text, x, y, size, color, strokeColor) {
+  c.font = `900 ${size}px ${FONT}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.lineJoin = 'round';
+  c.lineWidth = Math.max(4, size * 0.2);
+  c.strokeStyle = strokeColor;
+  c.strokeText(text, x, y);
+  const g = c.createLinearGradient(0, y - size / 2, 0, y + size / 2);
   g.addColorStop(0, '#ffffff');
   g.addColorStop(0.5, color);
   g.addColorStop(1, shade(color, -0.12));
-  ctx.fillStyle = g;
-  ctx.fillText(text, x, y);
+  c.fillStyle = g;
+  c.fillText(text, x, y);
+}
+// 알림 글자(+점수·콤보 ×N)는 거의 매번 새 글자라 오래 둘 필요가 없으므로, 최근 것 몇 개만 남깁니다.
+const TEXT_KEEP = 6;
+const textIds = [];
+function rememberText(id) {
+  textIds.push(id);
+  for (let i = 0; textIds.length > TEXT_KEEP && i < textIds.length;) {
+    const entry = sprites.get(textIds[i]);
+    if (entry && entry.used >= frameNo) { i += 1; continue; } // 이번 프레임에 그리는 글자는 남깁니다.
+    dropSprite(textIds[i]);
+    textIds.splice(i, 1);
+  }
+}
+function drawText(ctx, text, x, y, size, color, strokeColor = 'rgba(20,10,40,0.82)') {
+  const image = sprite(`text:${size}:${color}:${strokeColor}:${text}`, 0, 0, frameRes, null, null, () => {
+    measurer ||= document.createElement('canvas').getContext('2d');
+    measurer.font = `900 ${size}px ${FONT}`;
+    const stroke = Math.max(4, size * 0.2);
+    const w = Math.ceil(measurer.measureText(text).width + stroke + 8);
+    const h = Math.ceil(size * 1.5 + stroke + 4);
+    return { w, h, paint: c => paintText(c, text, w / 2, h / 2, size, color, strokeColor) };
+  });
+  if (lastId) rememberText(lastId);
+  const w = image.width / frameRes;
+  const h = image.height / frameRes;
+  ctx.drawImage(image, x - w / 2, y - h / 2, w, h);
 }
 
 // ---------- 화면 ----------
+// 놓을 자리 미리보기(지워질 줄)는 판·조각·자리가 바뀔 때만 다시 계산합니다.
+const previewMemo = { grid: null, piece: null, row: 0, col: 0, result: null };
+function previewFor(grid, piece, row, col) {
+  const m = previewMemo;
+  if (m.grid !== grid || m.piece !== piece || m.row !== row || m.col !== col) {
+    m.grid = grid; m.piece = piece; m.row = row; m.col = col;
+    m.result = applyPlacement(grid, piece, row, col);
+  }
+  return m.result;
+}
+const popAt = new Array(SIZE * SIZE).fill(null);
+const NONE = Object.freeze([]);
+const GHOST = Object.freeze({ alpha: 0.42 });
+const BLOCKED = Object.freeze({ alpha: 0.88 });
+const trayOptions = { alpha: 1, gray: 0 };
+const tileOptions = { alpha: 1, scale: 1, sx: 1, sy: 1, flash: 0, gray: 0, rot: 0 };
+
 export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
   const lay = layout(view.H);
   const H = view.H;
   const res = pxOf(ctx);
+  frameNo += 1;
+  if (res !== frameRes || theme.id !== hotTheme) { hot.clear(); frameRes = res; tileRes = res * 1.25; hotTheme = theme.id; }
   const t = fx.t;
   // 콤보 빛: 콤보가 길수록 진하고, 곧 끊길수록 옅어집니다.
   const combo = comboStyle(game.streak);
@@ -1679,26 +1859,28 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
 
   // 놓을 자리 미리보기(지워질 줄 표시 포함)
   const held = drag ? game.tray[drag.slot] : null;
-  const preview = held && drag.valid ? applyPlacement(game.grid, held, drag.row, drag.col) : null;
-  const clearingRows = new Set(preview?.rows);
-  const clearingCols = new Set(preview?.cols);
+  const preview = held && drag.valid ? previewFor(game.grid, held, drag.row, drag.col) : null;
+  const clearingRows = preview ? preview.rows : NONE;
+  const clearingCols = preview ? preview.cols : NONE;
   const shimmer = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(t * 9);
   if (preview && preview.lines) {
-    ctx.fillStyle = rgba(theme.accent, 0.12 + shimmer * 0.1);
+    ctx.fillStyle = theme.accent;
+    ctx.globalAlpha = 0.12 + shimmer * 0.1;
     for (const r of clearingRows) { roundRect(ctx, lay.boardX - 3, lay.boardY + r * CELL - 1, BOARD + 6, CELL + 2, 11); ctx.fill(); }
     for (const c of clearingCols) { roundRect(ctx, lay.boardX + c * CELL - 1, lay.boardY - 3, CELL + 2, BOARD + 6, 11); ctx.fill(); }
+    ctx.globalAlpha = 1;
   }
 
   // 놓인 타일
-  const pops = new Map();
-  for (const pop of fx.pops) pops.set(pop.row * SIZE + pop.col, pop);
+  for (const pop of fx.pops) popAt[pop.row * SIZE + pop.col] = pop;
   const overAge = fx.overAt === null ? -1 : t - fx.overAt;
+  const options = tileOptions;
   for (let r = 0; r < SIZE; r += 1) {
     for (let c = 0; c < SIZE; c += 1) {
       const color = game.grid[r][c];
       if (!color) continue;
-      const options = {};
-      const pop = pops.get(r * SIZE + c);
+      options.sx = 1; options.sy = 1; options.flash = 0; options.gray = 0;
+      const pop = popAt[r * SIZE + c];
       if (pop && !reducedMotion) {
         const k = (t - pop.t0 - pop.delay) / 0.42;
         if (k >= 0) {
@@ -1708,21 +1890,24 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
           options.flash = 0.55 * (1 - clamp01(k * 3));
         }
       }
-      if (clearingRows.has(r) || clearingCols.has(c)) options.flash = 0.2 + 0.2 * shimmer;
+      if (clearingRows.includes(r) || clearingCols.includes(c)) options.flash = 0.2 + 0.2 * shimmer;
       if (overAge >= 0) options.gray = reducedMotion ? clamp01(overAge / 0.4) : clamp01((overAge - 0.15 - cascadeDelay(r, c)) / 0.22);
       drawTile(ctx, lay.boardX + c * CELL, lay.boardY + r * CELL, CELL, color, theme, options);
     }
   }
+  for (const pop of fx.pops) popAt[pop.row * SIZE + pop.col] = null;
 
   // 놓일 자리 그림자 조각과 테두리
   if (held && drag.valid) {
-    drawPiece(ctx, held, lay.boardX + drag.col * CELL, lay.boardY + drag.row * CELL, CELL, theme, { alpha: 0.42 });
-    ctx.strokeStyle = rgba('#ffffff', 0.45 + 0.25 * shimmer);
+    drawPiece(ctx, held, lay.boardX + drag.col * CELL, lay.boardY + drag.row * CELL, CELL, theme, GHOST);
+    ctx.strokeStyle = '#ffffff';
+    ctx.globalAlpha = 0.45 + 0.25 * shimmer;
     ctx.lineWidth = 2;
     for (const [r, c] of held.cells) {
       roundRect(ctx, lay.boardX + (drag.col + c) * CELL + 3, lay.boardY + (drag.row + r) * CELL + 3, CELL - 6, CELL - 6, 9);
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
   }
 
   // 줄 지우기: 놓은 자리에서 양쪽으로 빛줄기가 지나가고, 빛이 닿은 타일부터 터집니다.
@@ -1736,7 +1921,7 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
   }
   if (fx.beams.length) {
     ctx.globalCompositeOperation = 'lighter';
-    const glow = glowSprite('#ffffff', res);
+    const glow = hotGlow('#ffffff');
     for (const beam of fx.beams) {
       const age = t - beam.t0;
       const reach = (age / BEAM_STEP + 0.5) * CELL;
@@ -1749,7 +1934,7 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
         const left = Math.max(lay.boardX, ox - reach);
         const right = Math.min(lay.boardX + BOARD, ox + reach);
         ctx.globalAlpha = 0.32 * fade * strength;
-        ctx.fillStyle = rgba(beam.color, 1);
+        ctx.fillStyle = beam.color;
         roundRect(ctx, left, y - CELL * 0.42, right - left, CELL * 0.84, 12);
         ctx.fill();
         ctx.globalAlpha = 0.75 * fade * strength;
@@ -1766,7 +1951,7 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
         const top = Math.max(lay.boardY, oy - reach);
         const bottom = Math.min(lay.boardY + BOARD, oy + reach);
         ctx.globalAlpha = 0.32 * fade * strength;
-        ctx.fillStyle = rgba(beam.color, 1);
+        ctx.fillStyle = beam.color;
         roundRect(ctx, x - CELL * 0.42, top, CELL * 0.84, bottom - top, 12);
         ctx.fill();
         ctx.globalAlpha = 0.75 * fade * strength;
@@ -1785,7 +1970,7 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
 
   // 판 유리에 비치는 빛 띠: 줄을 지우면 판 위를 비스듬히 한 번 지나갑니다.
   const sheenAge = t - fx.sheenAt;
-  if (!reducedMotion && sheenAge >= 0 && sheenAge < 0.7) {
+  if (!reducedMotion && Q.extras && sheenAge >= 0 && sheenAge < 0.7) {
     const k = easeInOutSine(sheenAge / 0.7);
     ctx.save();
     roundRect(ctx, lay.boardX - 4, lay.boardY - 4, BOARD + 8, BOARD + 8, 15);
@@ -1827,15 +2012,16 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
 
   // 콤보 단계 2부터: 판 둘레를 따라 반짝이가 돕니다.
   if (cfx.sparks && glowK > 0.05) {
-    const star = starSprite(res);
-    const glow = glowSprite(combo.color, res);
+    const star = hotStar();
+    const glow = hotGlow(combo.color);
     const px = lay.boardX - FRAME + 3;
     const py = lay.boardY - FRAME + 3;
     const pw = BOARD + FRAME * 2 - 6;
+    const sparks = Q.extras ? cfx.sparks : Math.ceil(cfx.sparks / 2);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < cfx.sparks; i += 1) {
-      const u = (reducedMotion ? 0 : t * 0.06) + i / cfx.sparks + (i % 2 ? 0.013 : 0);
+    for (let i = 0; i < sparks; i += 1) {
+      const u = (reducedMotion ? 0 : t * 0.06) + i / sparks + (i % 2 ? 0.013 : 0);
       const p = perimeterPoint(u, px, py, pw, pw);
       const tw = reducedMotion ? 0.7 : twinkle(t, i * 1.9, 5);
       const s = 7 + tw * 6;
@@ -1879,7 +2065,7 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
       if (k <= 0) continue;
       const center = slotCenter(lay, slot);
       ctx.globalAlpha = k * 0.35;
-      ctx.drawImage(lightSprite(theme.accent), center.x - 60, center.y - 50, 120, 100);
+      ctx.drawImage(hotLight(theme.accent), center.x - 60, center.y - 50, 120, 100);
     }
     ctx.restore();
   }
@@ -1897,7 +2083,9 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
     let y = center.y - (piece.h * cell) / 2;
     let size = cell;
     let scale = 1;
-    const options = {};
+    const options = trayOptions;
+    options.alpha = 1;
+    options.gray = 0;
     const wait = t - fx.dealAt - slot * 0.09;
     const k = reducedMotion ? 1 : clamp01(wait / 0.45);
     if (k < 1) {
@@ -1948,7 +2136,7 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
       const gx = origin.x + (held.w * cell) / 2;
       const gy = origin.y + (held.h * cell) / 2;
       const gr = Math.max(held.w, held.h) * cell;
-      ctx.drawImage(lightSprite(theme.accent), gx - gr, gy - gr, gr * 2, gr * 2);
+      ctx.drawImage(hotLight(theme.accent), gx - gr, gy - gr, gr * 2, gr * 2);
       ctx.restore();
       ctx.fillStyle = 'rgba(0,0,0,0.26)';
       for (const [r, c] of held.cells) {
@@ -1956,26 +2144,28 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
         ctx.fill();
       }
     }
-    drawPiece(ctx, held, origin.x, origin.y, cell, theme, { alpha: drag.valid ? 1 : 0.88 }, scale);
+    drawPiece(ctx, held, origin.x, origin.y, cell, theme, drag.valid ? NO_OPTIONS : BLOCKED, scale);
     if (drag.mode === 'key') {
-      ctx.strokeStyle = drag.valid ? rgba(theme.accent, 0.6 + 0.35 * shimmer) : rgba('#ff6b7a', 0.85);
+      ctx.strokeStyle = drag.valid ? theme.accent : '#ff6b7a';
+      ctx.globalAlpha = drag.valid ? 0.6 + 0.35 * shimmer : 0.85;
       ctx.lineWidth = 2.5;
       for (const [r, c] of held.cells) {
         roundRect(ctx, origin.x + c * CELL + 1.5, origin.y + r * CELL + 1.5, CELL - 3, CELL - 3, 10);
         ctx.stroke();
       }
+      ctx.globalAlpha = 1;
     }
   }
 
   // 꽃잎·별 불꽃 입자
-  const star = starSprite(res);
+  const star = hotStar();
   for (const p of fx.particles) {
     const fade = Math.min(1, p.life / (p.max * 0.4));
     if (p.kind === 'spark') {
       const size = p.size * 3.2;
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = fade * 0.8;
-      ctx.drawImage(glowSprite(p.color, res), p.x - size, p.y - size, size * 2, size * 2);
+      ctx.drawImage(hotGlow(p.color), p.x - size, p.y - size, size * 2, size * 2);
       ctx.globalAlpha = fade;
       ctx.drawImage(star, p.x - size * 0.45, p.y - size * 0.45, size * 0.9, size * 0.9);
       ctx.globalCompositeOperation = 'source-over';
@@ -1986,13 +2176,13 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
     ctx.globalAlpha = fade;
     ctx.translate(p.x, p.y);
     ctx.rotate(p.rot);
-    ctx.drawImage(petalSprite(p.color, res), -size / 2, -size / 2, size, size);
+    ctx.drawImage(hotPetal(p.color), -size / 2, -size / 2, size, size);
     ctx.restore();
   }
   ctx.globalAlpha = 1;
 
   // 긴 콤보: 화면 가장자리가 콤보 색으로 은은하게 빛납니다.
-  if (cfx.vignette && glowK > 0.05) {
+  if (cfx.vignette && glowK > 0.05 && Q.extras) {
     ctx.globalAlpha = cfx.vignette * glowK * (reducedMotion ? 0.8 : 0.75 + 0.25 * Math.sin(t * 3));
     ctx.drawImage(vignetteSprite(combo.color, H), 0, 0, W, H);
     ctx.globalAlpha = 1;
@@ -2036,7 +2226,7 @@ export function draw(ctx, game, fx, { theme, drag, reducedMotion = false }) {
     const back = item.size * 3;
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = alpha * 0.32;
-    ctx.drawImage(glowSprite(item.color, res), -back, -item.size * 1.2, back * 2, item.size * (item.sub ? 3.4 : 2.4));
+    ctx.drawImage(hotGlow(item.color), -back, -item.size * 1.2, back * 2, item.size * (item.sub ? 3.4 : 2.4));
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = alpha;
     drawText(ctx, item.text, 0, 0, item.size, item.color);

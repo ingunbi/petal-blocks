@@ -12,48 +12,74 @@
   --theme-glow: #b48bff;
   --theme-top: #4b2f73;
   --theme-panel: #1c1538;
+  /* 화면 맞춤: 노치·홈 표시줄을 피한 영역(safe area)과, 주소 표시줄에 가리지 않는 동적 높이(dvh, 없으면 JS가 넣는 --app-h) */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --vh: var(--app-h, 100vh);
+  --avail-w: calc(100vw - var(--safe-l) - var(--safe-r));
+  --avail-h: calc(var(--vh) - var(--safe-t) - var(--safe-b));
+  --stage-w: min(var(--avail-w), calc(var(--avail-h) * 9 / 16));
   color: var(--text);
   background: #1c1538;
   font-synthesis: none;
 }
+@supports (height: 100dvh) { :root { --vh: 100dvh; } }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+/* 화면 스크롤·튕김·당겨서 새로 고침·확대·글자 선택·길게 누르기 메뉴를 막습니다(넘치는 카드만 세로로 스크롤). */
+html, body { height: 100%; overscroll-behavior: none; }
 body {
   margin: 0;
   background: radial-gradient(ellipse at 50% 0, #4b2f73 0, transparent 60%), #1c1538;
   overflow: hidden;
   -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible, canvas:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
 [hidden] { display: none !important; }
 
-.shell { height: 100svh; display: grid; place-items: center; }
+.shell { height: 100vh; height: var(--vh); padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); display: grid; place-items: center; }
 .stage {
   position: relative;
-  /* 너비는 최대 9:16, 세로로 아주 긴 화면은 너비의 20/9배까지만 사용해 판이 지나치게 늘어나지 않게 합니다. */
-  height: min(100svh, calc(100vw * 20 / 9));
-  width: min(100vw, calc(100svh * 9 / 16));
+  /* 노치·홈 표시줄을 뺀 영역 안에서, 너비는 최대 9:16, 세로로 아주 긴 화면은 너비의 20/9배까지만 사용해 판이 지나치게 늘어나지 않게 합니다. */
+  height: min(var(--avail-h), calc(var(--avail-w) * 20 / 9));
+  width: var(--stage-w);
   background: linear-gradient(180deg, #2a1f4d, #4b2f73);
   overflow: hidden;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 30px 90px rgba(0, 0, 0, 0.45);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
-@media (min-aspect-ratio: 1/1) and (min-width: 700px) { .stage { border-radius: 22px; height: min(100svh, 880px); width: calc(min(100svh, 880px) * 9 / 16); } }
+@media (min-aspect-ratio: 1/1) and (min-width: 700px) { .stage { border-radius: 22px; height: min(var(--avail-h), 880px); width: calc(min(var(--avail-h), 880px) * 9 / 16); } }
+/* 휴대폰·태블릿: 카드 그림자 없이 화면 가장자리까지 꽃밭 색으로 잇습니다(main.js가 꽃밭 색을 넣습니다). */
+@media (pointer: coarse) {
+  body { background: linear-gradient(180deg, var(--page-top, #2a1f4d), var(--page-bottom, #4b2f73)); }
+  .stage { box-shadow: none; }
+}
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 
 /* ---------- 화면 위 정보 ---------- */
-.hud { position: absolute; inset: 0; pointer-events: none; z-index: 2; padding: max(14px, env(safe-area-inset-top)) 14px 0; }
+.hud { position: absolute; inset: 0; pointer-events: none; z-index: 2; padding: 14px 14px 0; } /* 노치는 .shell이 이미 피합니다. */
 .hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.score-block { display: grid; line-height: 1; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.28); }
+.score-block { flex: none; display: grid; line-height: 1; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.28); }
 .score-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; opacity: 0.9; }
 .score { font-size: 52px; font-weight: 900; letter-spacing: -0.04em; margin-top: 2px; font-variant-numeric: tabular-nums; transform-origin: 0 70%; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.28), 0 0 22px rgba(255, 255, 255, 0.18); }
 .best-line { font-size: 12px; font-weight: 700; margin-top: 4px; opacity: 0.92; transform-origin: 0 50%; }
 .best-line b { color: var(--gold); }
-.hud-right { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
-.chip { display: inline-flex; align-items: center; gap: 4px; height: 40px; padding: 0 13px; border-radius: 20px; background: rgba(28, 21, 56, 0.78); border: 1px solid var(--line); font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; }
+/* 단추는 오른쪽 위에 두고, 점수가 길어 자리가 모자라면 콤보 표시를 단추 아래 줄로 내립니다(좁은 휴대폰에서 글자가 두 줄로 깨지지 않게). */
+.hud-right { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: center; gap: 4px 8px; pointer-events: auto; }
+#sound-button { order: 0; }
+#pause-button { order: 1; }
+.chip { display: inline-flex; flex: none; order: 2; white-space: nowrap; align-items: center; gap: 4px; height: 36px; padding: 0 13px; border-radius: 20px; background: rgba(28, 21, 56, 0.78); border: 1px solid var(--line); font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; }
 .combo-chip { color: var(--gold); border-color: rgba(255, 213, 74, 0.5); animation: pulse 0.9s ease-in-out infinite; box-shadow: 0 0 12px rgba(255, 213, 74, 0.22); transition: color 0.3s, border-color 0.3s, box-shadow 0.3s, opacity 0.3s; }
 .combo-chip b { font-size: 18px; }
 /* 콤보 단계: 길어질수록 주황 → 분홍 → 보라로 바뀌고 빛이 커집니다. */
@@ -78,7 +104,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 
 /* ---------- 안내·결과 카드 ---------- */
 .overlay { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 18px; background: radial-gradient(ellipse at 50% 40%, rgba(20, 12, 44, 0.45), rgba(20, 12, 44, 0.74)); background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--theme-panel) 40%, transparent), color-mix(in srgb, var(--theme-panel) 76%, transparent)); backdrop-filter: blur(2.5px); animation: overlay-in 0.3s ease both; }
-.panel { position: relative; width: min(100%, 330px); max-height: 100%; overflow-y: auto; padding: 24px 22px 20px; border-radius: 24px; background: linear-gradient(180deg, rgba(48, 36, 92, 0.96), var(--card) 42%); border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12); text-align: center; animation: panel-in 0.5s cubic-bezier(0.18, 1.3, 0.4, 1) both; }
+.panel { position: relative; width: min(100%, 330px); max-height: 100%; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 24px 22px 20px; border-radius: 24px; background: linear-gradient(180deg, rgba(48, 36, 92, 0.96), var(--card) 42%); border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12); text-align: center; animation: panel-in 0.5s cubic-bezier(0.18, 1.3, 0.4, 1) both; }
 /* 카드는 고른 꽃밭의 색과 테두리 빛을 따릅니다(color-mix를 모르는 브라우저는 위의 보라색을 씁니다). */
 .panel { background: radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--theme-glow) 22%, transparent), transparent 70%), linear-gradient(180deg, color-mix(in srgb, var(--theme-top) 88%, #ffffff), color-mix(in srgb, var(--theme-panel) 95%, transparent) 46%); border-color: color-mix(in srgb, var(--trim) 42%, transparent); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 0 38px color-mix(in srgb, var(--theme-glow) 24%, transparent), 0 24px 60px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
 .panel > :not(.card-petals) { position: relative; z-index: 1; }
@@ -163,6 +189,8 @@ kbd { flex: 0 0 auto; min-width: 54px; padding: 5px 8px; text-align: center; bor
 
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
+/* 작은 휴대폰(320×568 등): 콤보 표시가 단추 아래 줄로 내려가도 판 테두리에 닿지 않게 위쪽 여백과 높이를 줄입니다. */
+@media (max-width: 340px), (max-height: 600px) { .hud { padding-top: 8px; } .chip { height: 32px; } }
 @media (max-height: 700px) { .logo { width: 40px; height: 40px; margin-bottom: 2px; } }
 @media (max-height: 640px) {
   .logo { display: none; }
@@ -176,6 +204,41 @@ kbd { flex: 0 0 auto; min-width: 54px; padding: 5px 8px; text-align: center; bor
   .score { font-size: 42px; }
   .result-score { font-size: 54px; }
 }
+/* ---------- 화질 단계(main.js가 .stage[data-quality]에 넣습니다) ---------- */
+/* 낮은 단계: 매 프레임 다시 계산되는 카드 뒤 흐림을 끄고 배경을 조금 더 가립니다. */
+.stage[data-quality="0"] .overlay, .stage[data-quality="1"] .overlay { backdrop-filter: none; background: radial-gradient(ellipse at 50% 40%, rgba(20, 12, 44, 0.6), rgba(20, 12, 44, 0.84)); background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--theme-panel) 58%, transparent), color-mix(in srgb, var(--theme-panel) 86%, transparent)); }
+/* 가장 낮은 단계: 끝없이 도는 꾸밈 애니메이션(제목 글자 흔들림·로고·버튼 빛·카드 꽃잎)과 그림자 필터를 끕니다. */
+.stage[data-quality="0"] .title-letters span { animation: letter-in 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) both; animation-delay: calc(var(--i) * 0.08s + 0.3s); }
+.stage[data-quality="0"] .logo { animation: none; filter: none; }
+.stage[data-quality="0"] .title { filter: none; }
+.stage[data-quality="0"] .primary::after, .stage[data-quality="0"] .result-score-wrap::before { animation: none; }
+.stage[data-quality="0"] .card-petals { display: none; }
+
+/* ---------- 가로로 눕힌 휴대폰 ---------- */
+/* 판은 화면 높이에 맞춘 세로 띠로 두고, 점수·단추는 띠 양옆 빈자리로, 카드는 화면 전체 너비의 두 칸으로 펼칩니다. */
+@media (orientation: landscape) and (max-height: 540px) {
+  :root { --side: clamp(0px, calc((var(--avail-w) - var(--stage-w)) / 2 - 12px), 190px); }
+  .stage { overflow: visible; border-radius: 0; }
+  .hud { left: calc(-1 * var(--side)); right: calc(-1 * var(--side)); padding: 10px 0 0; }
+  .hint { white-space: normal; width: max-content; max-width: min(calc(var(--stage-w) + 2 * var(--side)), 92vw); }
+  .overlay { position: fixed; inset: 0; padding: max(10px, var(--safe-t)) max(14px, var(--safe-r)) max(10px, var(--safe-b)) max(14px, var(--safe-l)); }
+  #intro-panel, #result-panel { display: grid; grid-template-columns: 1fr 1fr; column-gap: 22px; align-items: center; align-content: center; width: min(100%, 640px); }
+  #intro-panel > .eyebrow { grid-column: 1; grid-row: 1; }
+  #intro-panel > .title { grid-column: 1; grid-row: 2; }
+  #intro-panel > .lead { grid-column: 1; grid-row: 3; }
+  #intro-panel > .howto { grid-column: 1; grid-row: 4 / span 2; }
+  #intro-panel > .theme-picker { grid-column: 2; grid-row: 1 / span 3; margin-top: 0; padding-top: 0; border-top: 0; }
+  #intro-panel > #start-button { grid-column: 2; grid-row: 4; }
+  #intro-panel > .micro { grid-column: 2; grid-row: 5; }
+  #result-panel > .eyebrow { grid-column: 1; grid-row: 1; }
+  #result-panel > h2 { grid-column: 1; grid-row: 2; }
+  #result-panel > .result-score-wrap { grid-column: 1; grid-row: 3 / span 2; }
+  #result-panel > .result-grid { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; }
+  #result-panel > .lead { grid-column: 2; grid-row: 3; }
+  #result-panel > .primary { grid-column: 2; grid-row: 4; }
+  .result-score-wrap::before { height: 76px; } /* 점수 뒤 빛이 카드 아래로 넘쳐 카드가 스크롤되지 않게 */
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hint, .combo-chip, .overlay, .panel, .logo, .logo-tile, .title-letters span, .primary::after, .result-grid > div, .result-score.is-done, .panel.is-record h2, .panel.is-record .burst i, .result-score-wrap::before { animation: none !important; }
   .card-petals { display: none; }
